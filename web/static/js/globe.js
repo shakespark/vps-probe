@@ -1,21 +1,24 @@
-// A rotating globe on a 2D canvas: dotted land, sites, and an arc for every
-// pair of sites with light running along it. Orthographic projection: a
-// point's screen position is just its rotated x and y, so there is no need
-// for WebGL or a 3D library.
+// A rotating globe with the nodes on it, and an arc for every pair of places
+// with light running along it. Two canvases: the scene is drawn with WebGL
+// (globe-gl.js); on top of it, in 2D, what must stay sharp: nodes and labels.
+// This file owns the camera, the pointer and the labels. Without WebGL a
+// plain globe is drawn in 2D instead, and everything else works the same.
 //
-// The caller gives sites { key, lat, lon, label, down } and arcs { key, a, b
-// (site keys), ms, level (0 good .. 4 bad), text }. Labels may hold names
+// The caller gives sites { key, lat, lon, label, count, down } and arcs { key,
+// a, b (site keys), ms, level (0 good .. 4 bad), text }. Labels may hold names
 // from agents: they are drawn as canvas text.
 
-import { STEP, UNIT, DOTS, COAST } from './land.js';
+import { UNIT, COAST } from './land.js';
+import { EYE, GlobeGL } from './globe-gl.js';
 
 const RAD = Math.PI / 180;
-const SPIN = 5 * RAD;      // per second
+const SPIN = 4;            // degrees per second
 const IDLE = 2500;         // ms without the pointer before it spins again
-const MAX_ZOOM = 6;
+const MIN_ZOOM = 0.6, MAX_ZOOM = 7;
 const SLOP = 6;            // px a click may wander before it is a drag
 const FONT = '12px system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const wrap = d => (d % 360 + 540) % 360 - 180;
 
 function vec(lat, lon) {
   const c = Math.cos(lat * RAD);
@@ -24,19 +27,7 @@ function vec(lat, lon) {
 
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-// The land dots as x, y, z triples; the grid is the one in globe_land.mjs.
-function landDots() {
-  const bits = bytes(DOTS), out = [];
-  let i = 0;
-  for (let lat = -90 + STEP / 2; lat < 90; lat += STEP) {
-    const n = Math.max(1, Math.round(360 * Math.cos(lat * RAD) / STEP));
-    for (let k = 0; k < n; k++, i++) {
-      if (bits[i >> 3] >> (i & 7) & 1) out.push(...vec(lat, -180 + (k + 0.5) * 360 / n));
-    }
-  }
-  return Float32Array.from(out);
-}
-
+// Coastlines as arrays of lat, lon, lat, lon...
 function coastLines() {
   const b = bytes(COAST), lines = [];
   let i = 0;
@@ -48,34 +39,47 @@ function coastLines() {
   while (i < b.length) {
     const n = next(), pts = [];
     let x = 0, y = 0;
-    for (let k = 0; k < n; k++) { x += next(); y += next(); pts.push(...vec(y * UNIT, x * UNIT)); }
-    lines.push(Float32Array.from(pts));
+    for (let k = 0; k < n; k++) { x += next(); y += next(); pts.push(y * UNIT, x * UNIT); }
+    lines.push(pts);
   }
   return lines;
 }
 
-let land = null; // decoded once, on the first visit to the page
+let coast = null; // decoded once, on the first visit to the page
+
+// sunAt is the direction of the sun, good to about a degree: the day side of
+// the globe is where it is day now.
+function sunAt(ms) {
+  const d = ms / 86400000 - 10957.5, g = (357.529 + 0.98560028 * d) * RAD; // days since 2000-01-01 12:00
+  const l = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD, e = 23.439 * RAD;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)) / RAD, dec = Math.asin(Math.sin(e) * Math.sin(l)) / RAD;
+  return vec(dec, wrap(ra - (280.46062 + 360.98564737 * d)));
+}
 
 // arcPoints is the great circle from a to b, lifted off the ground in the
 // middle: the farther apart, the higher.
 function arcPoints(a, b) {
   const angle = Math.acos(clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1));
-  const n = Math.max(16, Math.ceil(angle / RAD / 1.5)), lift = 0.02 + 0.16 * angle;
+  const n = Math.max(24, Math.ceil(angle / RAD / 1.5)), lift = 0.015 + 0.2 * angle;
   const out = [];
   for (let i = 0; i <= n; i++) {
     const t = i / n, s = Math.sin(angle) || 1;
     const p = angle > 3.1 ? 1 - t : Math.sin((1 - t) * angle) / s, q = angle > 3.1 ? t : Math.sin(t * angle) / s;
-    const h = 1 + lift * Math.sin(Math.PI * t);
+    const h = 1 + lift * Math.sin(Math.PI * t) ** 0.8;
     out.push([0, 1, 2].map(k => (a[k] * p + b[k] * q) * h));
   }
   return out;
 }
 
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+
 export class Globe {
-  // view { lon, lat, zoom, spin } is the caller's and is kept up to date, so
-  // a page built again shows the globe as it was left.
-  constructor(canvas, view, { onHover, onPick }) {
+  // view { lon, lat, zoom, spin, seen } is the caller's and is kept up to
+  // date, so a page built again shows the globe as it was left. The first
+  // time (not seen) the camera flies in and the arcs grow.
+  constructor(canvas, scene, view, { onHover, onPick }) {
     this.canvas = canvas;
+    this.scene = scene;
     this.ctx = canvas.getContext('2d');
     this.view = view;
     this.onHover = onHover;
@@ -83,21 +87,35 @@ export class Globe {
     this.sites = [];
     this.arcs = [];
     this.labels = new Map(); // key -> { alpha, slot }: labels fade instead of blinking
+    this.born = new Map();   // arc key -> when it starts growing
     this.hover = null;       // { kind: 'site' | 'arc', key }
     this.selected = null;
-    this.target = null;      // where the view is turning to
+    this.target = null;      // where the camera is flying to
+    this.inset = { top: 0, right: 0, bottom: 0 };
+    this.off = { x: 0, y: 0 };
+    this.speed = { lon: 0, lat: 0 }; // degrees per second, after a throw
     this.touched = -Infinity;
+    this.pointers = new Map();
     this.drag = null;
     this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.last = 0;
     this.time = 0;
-    land ||= { dots: landDots(), coast: coastLines() };
+    this.sharp = 1;          // share of the full resolution the scene is drawn at
+    this.slow = 0;
+    coast ||= coastLines();
     const css = getComputedStyle(canvas);
     this.colors = [0, 1, 2, 3, 4].map(i => css.getPropertyValue('--g' + i).trim());
-    this.stars = Array.from({ length: 140 }, (_, i) => {
-      const r = k => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
-      return [r(1), r(2), 0.15 + 0.5 * r(3), r(4) > 0.85 ? 2 : 1];
-    });
+    this.light = this.colors.map(rgb);
+    if (!view.seen && !this.still) {
+      this.target = { lon: view.lon, lat: view.lat, zoom: view.zoom, rate: 1.7 };
+      view.lon -= 75; view.lat += 14; view.zoom = MIN_ZOOM;
+    }
+    this.fresh = !view.seen;
+    view.seen = true;
+
+    this.openScene();
+    scene.addEventListener('webglcontextlost', e => { e.preventDefault(); this.gl = null; });
+    scene.addEventListener('webglcontextrestored', () => this.openScene());
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
@@ -105,37 +123,66 @@ export class Globe {
     on('pointerdown', e => this.down(e));
     on('pointermove', e => this.move(e));
     on('pointerup', e => this.up(e));
-    on('pointercancel', () => { this.drag = null; });
+    on('pointercancel', e => { this.pointers.delete(e.pointerId); this.drag = null; });
     on('pointerleave', () => { if (!this.drag) this.setHover(null); });
     on('wheel', e => { e.preventDefault(); this.zoomBy(Math.exp(-clamp(e.deltaY, -120, 120) * 0.0025)); }, { passive: false });
     this.frame = requestAnimationFrame(t => this.tick(t));
   }
 
+  openScene() {
+    this.gl = null;
+    try { this.gl = new GlobeGL(this.scene, coast, vec); } catch (e) { console.warn(e.message); }
+    if (this.gl) this.gl.setArcs(this.arcs);
+  }
+
   destroy() {
     cancelAnimationFrame(this.frame);
     this.ro.disconnect();
+    if (this.target && this.target.zoom) this.view.zoom = this.target.zoom; // left in mid-flight
+    if (this.gl) this.gl.destroy();
   }
 
   setData(sites, arcs) {
-    const at = new Map();
+    const at = new Map(), had = new Map(this.arcs.map(a => [a.key, a]));
     this.sites = sites.map(s => { const x = { ...s, v: vec(s.lat, s.lon) }; at.set(s.key, x); return x; });
-    this.arcs = arcs.map(a => ({ ...a, pts: arcPoints(at.get(a.a).v, at.get(a.b).v), phase: hash(a.key) }));
+    this.arcs = arcs.map(a => {
+      const old = had.get(a.key); // a.flow counts crossings: a new latency changes the speed, not the place
+      return { ...a, pts: old ? old.pts : arcPoints(at.get(a.a).v, at.get(a.b).v), flow: old ? old.flow : hash(a.key) };
+    });
+    this.arcs.forEach((a, i) => {
+      if (!this.born.has(a.key)) this.born.set(a.key, this.fresh && !this.still ? this.time + 0.9 + i * Math.min(0.09, 1.5 / arcs.length) : -9);
+    });
+    if (this.arcs.length) this.fresh = false;
+    if (this.gl) this.gl.setArcs(this.arcs);
   }
 
-  // select highlights a site or an arc ({ kind, key } or null) and turns the
-  // globe to it.
+  // select highlights a site or an arc ({ kind, key } or null) and flies the
+  // camera to it.
   select(sel) {
     this.selected = sel;
     const s = sel && (sel.kind === 'site' ? this.sites : this.arcs).find(x => x.key === sel.key);
-    if (!s) { this.target = null; return; }
-    const v = sel.kind === 'site' ? s.v : s.pts[s.pts.length >> 1];
-    this.turnTo(Math.atan2(v[0], v[2]) / RAD, Math.asin(clamp(v[1] / Math.hypot(...v), -1, 1)) / RAD);
+    if (!s) return;
+    const v = sel.kind === 'site' ? s.v : s.pts[s.pts.length >> 1], z = this.view.zoom;
+    let zoom = Math.max(z, 1.5);
+    if (sel.kind === 'arc') {
+      const a = s.pts[0], b = s.pts[s.pts.length - 1];
+      zoom = clamp(0.8 / Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), 0.95, Math.max(z, 3));
+    }
+    this.flyTo(Math.atan2(v[0], v[2]) / RAD, Math.asin(clamp(v[1] / Math.hypot(...v), -1, 1)) / RAD, zoom);
   }
-  turnTo(lon, lat) { this.target = { lon, lat: clamp(lat, -70, 70) }; }
+  flyTo(lon, lat, zoom) {
+    this.speed.lon = this.speed.lat = 0;
+    this.target = { lon, lat: clamp(lat, -70, 70), zoom, rate: 3.6 };
+    this.touched = performance.now();
+  }
   highlight(sel) { this.hover = sel; this.touched = performance.now(); }
+  // setInset says how much of the stage's edges is covered: the globe moves to
+  // the middle of what is left.
+  setInset(top, right, bottom) { this.inset = { top, right, bottom }; }
 
   zoomBy(f) {
-    this.view.zoom = clamp(this.view.zoom * f, 0.7, MAX_ZOOM);
+    const z = clamp((this.target && this.target.zoom || this.view.zoom) * f, MIN_ZOOM, MAX_ZOOM);
+    this.target = { ...(this.target || { rate: 9 }), zoom: z };
     this.touched = performance.now();
   }
 
@@ -144,38 +191,59 @@ export class Globe {
     this.w = w; this.h = h; this.dpr = dpr;
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
+    this.scene.width = Math.round(w * dpr * this.sharp);
+    this.scene.height = Math.round(h * dpr * this.sharp);
     if (w) this.draw();
   }
 
   // ---- pointer ----
 
   at(e) { const r = this.canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  span() { const [a, b] = [...this.pointers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }
   down(e) {
     const [x, y] = this.at(e);
-    // What a click means is decided here: the hand may slip before it lets go.
-    this.drag = { x, y, x0: x, y0: y, moving: false, hit: this.hit(x, y) };
+    this.pointers.set(e.pointerId, [x, y]);
     this.canvas.setPointerCapture(e.pointerId);
     this.touched = performance.now();
+    this.speed.lon = this.speed.lat = 0;
+    if (this.pointers.size === 2) { this.drag = null; this.pinch = this.span(); return; }
+    // What a click means is decided here: the hand may slip before it lets go.
+    this.drag = { x, y, x0: x, y0: y, moving: false, hit: this.hit(x, y), t: this.touched };
   }
   move(e) {
-    const [x, y] = this.at(e);
-    this.touched = performance.now();
+    const [x, y] = this.at(e), now = performance.now();
+    this.touched = now;
+    if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, [x, y]);
+    if (this.pointers.size === 2) {
+      const d = this.span();
+      this.view.zoom = clamp(this.view.zoom * d / (this.pinch || d), MIN_ZOOM, MAX_ZOOM);
+      this.target = null;
+      this.pinch = d;
+      return;
+    }
     const d = this.drag;
-    if (!d) { this.setHover(this.hit(x, y), x, y); return; }
+    if (!d) { if (!this.pointers.size) this.setHover(this.hit(x, y), x, y); return; }
     if (!d.moving) {
       if (Math.hypot(x - d.x0, y - d.y0) <= SLOP) return;
       d.moving = true;
       this.target = null;
       this.setHover(null);
     }
-    this.view.lon -= (x - d.x) / this.r / RAD;
-    this.view.lat = clamp(this.view.lat + (y - d.y) / this.r / RAD, -80, 80);
-    d.x = x; d.y = y;
+    // The ground under the pointer moves with it.
+    const k = (EYE - 1) / EYE / this.r / RAD, dlon = -(x - d.x) * k, dlat = (y - d.y) * k;
+    this.view.lon += dlon;
+    this.view.lat = clamp(this.view.lat + dlat, -80, 80);
+    const dt = Math.max(1, now - d.t) / 1000, mix = Math.min(1, dt * 20);
+    this.speed.lon += (dlon / dt - this.speed.lon) * mix;
+    this.speed.lat += (dlat / dt - this.speed.lat) * mix;
+    d.x = x; d.y = y; d.t = now;
   }
   up(e) {
     const d = this.drag;
+    this.pointers.delete(e.pointerId);
     this.drag = null;
     this.touched = performance.now();
+    if (!d || !d.moving || this.still || this.touched - d.t > 60) this.speed.lon = this.speed.lat = 0; // held, not thrown
     if (d && !d.moving) this.onPick(d.hit);
   }
   setHover(hit, x, y) {
@@ -211,178 +279,156 @@ export class Globe {
 
   tick(now) {
     this.frame = requestAnimationFrame(t => this.tick(t));
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const gap = now - this.last, dt = Math.min(0.1, gap / 1000), v = this.view, g = this.target, s = this.speed;
     this.last = now;
     if (!this.w) return;
     this.dt = dt;
-    const v = this.view;
-    if (this.target) {
-      const k = this.still ? 1 : 1 - Math.exp(-dt * 5);
-      const dlon = ((this.target.lon - v.lon) % 360 + 540) % 360 - 180, dlat = this.target.lat - v.lat;
-      v.lon += dlon * k; v.lat += dlat * k;
-      if (Math.abs(dlon) + Math.abs(dlat) < 0.05) this.target = null;
-    } else if (v.spin && !this.drag && !this.hover && !this.selected && now - this.touched > IDLE) {
-      v.lon += SPIN / RAD * dt;
+    if (g) {
+      const k = this.still ? 1 : 1 - Math.exp(-dt * g.rate);
+      let left = 0;
+      if (g.lon != null) {
+        const dlon = wrap(g.lon - v.lon), dlat = g.lat - v.lat;
+        v.lon += dlon * k; v.lat += dlat * k;
+        left = Math.abs(dlon) + Math.abs(dlat);
+      }
+      if (g.zoom) { const r = Math.log(g.zoom / v.zoom); v.zoom *= Math.exp(r * k); left += Math.abs(r) * 30; }
+      if (left < 0.05) this.target = null;
+    } else if (Math.abs(s.lon) + Math.abs(s.lat) > 0.5 && !this.drag) {
+      v.lon += s.lon * dt; v.lat = clamp(v.lat + s.lat * dt, -80, 80);
+      s.lon *= Math.exp(-dt * 2.6); s.lat *= Math.exp(-dt * 2.6);
     }
-    if (!this.still) this.time += dt;
+    if ((!g || g.lon == null) && v.spin && !this.drag && !this.hover && !this.selected && now - this.touched > IDLE) v.lon += SPIN * dt;
+    const k = this.still ? 1 : 1 - Math.exp(-dt * 5);
+    this.off.x += (this.inset.right / 2 - this.off.x) * k;
+    this.off.y += ((this.inset.bottom - this.inset.top) / 2 - this.off.y) * k;
+    if (!this.still) {
+      this.time += dt;
+      // The speed of the light is the latency: a crossing takes 25 times the
+      // round trip.
+      for (const a of this.arcs) if (a.ms != null) a.flow += dt / clamp(a.ms * 0.025, 0.7, 6);
+    }
+    this.adapt(gap);
     this.draw();
   }
 
-  // project rotates a point into view: [x, y, visible, depth]. What is
-  // behind the globe is hidden unless it sticks out past the rim.
+  // adapt draws the scene with fewer pixels when the machine can't keep up:
+  // a lower resolution is less of a loss than a jerky globe.
+  adapt(gap) {
+    if (gap > 400) return; // the tab was away
+    this.slow = clamp(this.slow + (gap > 40 ? 1 : -1), 0, 40);
+    if (this.slow < 40 || this.sharp <= 0.4 || !this.gl) return;
+    this.sharp *= 0.75;
+    this.slow = 0;
+    this.resize();
+  }
+
+  // project puts a point on the screen: [x, y, visible, depth]. The planet
+  // hides what the way from the point to the eye would pass through it for.
   project(p) {
     const x = p[0] * this.cosA - p[2] * this.sinA, z1 = p[0] * this.sinA + p[2] * this.cosA;
     const y = p[1] * this.cosB - z1 * this.sinB, z = p[1] * this.sinB + z1 * this.cosB;
-    return [this.cx + this.r * x, this.cy - this.r * y, z > 0 || x * x + y * y > 1, z];
+    const n = Math.hypot(x, y, EYE - z), b = (-x * x - y * y + z * (EYE - z)) / n, k = this.r * EYE / (EYE - z);
+    return [this.cx + k * x, this.cy - k * y, b > -0.02 || b * b - (x * x + y * y + z * z) + 1 < 0, z];
   }
 
   draw() {
-    const { ctx, w, h, view } = this;
-    this.r = Math.min(w, h) * 0.4 * view.zoom;
-    this.cx = w / 2; this.cy = h / 2;
-    this.sinA = Math.sin(view.lon * RAD); this.cosA = Math.cos(view.lon * RAD);
-    this.sinB = Math.sin(view.lat * RAD); this.cosB = Math.cos(view.lat * RAD);
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    this.drawSphere();
-    this.drawLand();
-    const focus = this.selected || this.hover;
-    const lit = a => !focus || (focus.kind === 'arc' ? a.key === focus.key : a.a === focus.key || a.b === focus.key)
-      || !!this.hover && this.hover.kind === 'arc' && a.key === this.hover.key;
+    const { ctx, w, h, view, dpr } = this;
+    this.r = Math.min(h * 0.36, w * 0.42) * view.zoom;
+    this.cx = w / 2 - this.off.x; this.cy = h / 2 - this.off.y;
+    const sa = this.sinA = Math.sin(view.lon * RAD), ca = this.cosA = Math.cos(view.lon * RAD);
+    const sb = this.sinB = Math.sin(view.lat * RAD), cb = this.cosB = Math.cos(view.lat * RAD);
+    const focus = this.selected || this.hover, over = this.hover && this.hover.kind === 'arc' && this.hover.key;
     for (const s of this.sites) {
       const p = this.project(s.v);
-      s.x = p[0]; s.y = p[1]; s.front = p[3] > 0.02;
+      s.x = p[0]; s.y = p[1]; s.front = p[3] > 1 / EYE + 0.02;
     }
-    for (const a of this.arcs) { a.screen = a.pts.map(p => this.project(p)); a.lit = lit(a); }
-    ctx.lineCap = 'round';
-    for (const a of this.arcs) if (!a.lit) this.drawArc(a);
-    for (const a of this.arcs) if (a.lit) this.drawArc(a);
-    for (const s of this.sites) if (s.front) this.drawSite(s);
+    for (const a of this.arcs) {
+      a.screen = a.pts.map(p => this.project(p));
+      a.lit = !focus || a.key === over || (focus.kind === 'arc' ? a.key === focus.key : a.a === focus.key || a.b === focus.key);
+      const t = clamp((this.time - this.born.get(a.key)) / 1.3, 0, 1);
+      a.grow = 1 - (1 - t) ** 3;
+      // Arcs brighten and dim over a moment, not at once.
+      const to = !a.lit ? 0.1 : focus ? 1.35 : 0.85, k = this.still ? 1 : Math.min(1, (this.dt || 0) * 8);
+      a.glow = a.glow == null ? to : a.glow + (to - a.glow) * k;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (this.gl) {
+      const q = this.scene.width / w;
+      this.gl.draw({ rot: [ca, -sa * sb, sa * cb, 0, cb, sb, -sa, -ca * sb, ca * cb], x: this.cx * q, y: this.cy * q, r: this.r * q },
+        sunAt(Date.now()), this.time, q, this.arcs.map(a => ({ key: a.key, color: this.light[a.level], lit: a.glow, flow: a.flow,
+          move: a.ms != null && !this.still, grow: a.grow, dash: Math.max(3, Math.round(a.pts.length / 5)) })));
+    } else {
+      this.drawPlain();
+    }
+    for (const s of this.sites) if (s.front) this.drawSite(s, focus);
     this.drawLabels(focus);
   }
 
-  drawSphere() {
-    const { ctx, cx, cy, r, w, h } = this;
-    ctx.fillStyle = '#cbd5e1';
-    for (const [x, y, alpha, size] of this.stars) {
-      ctx.globalAlpha = alpha;
-      ctx.fillRect(x * w, y * h, size, size);
-    }
-    ctx.globalAlpha = 1;
-    const halo = ctx.createRadialGradient(cx, cy, r * 0.96, cx, cy, r * 1.22);
-    halo.addColorStop(0, 'rgba(96,165,250,.42)');
-    halo.addColorStop(0.25, 'rgba(59,130,246,.16)');
-    halo.addColorStop(1, 'rgba(59,130,246,0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath(); ctx.arc(cx, cy, r * 1.22, 0, 2 * Math.PI); ctx.fill();
-    const sea = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-    sea.addColorStop(0, '#17305c');
-    sea.addColorStop(0.6, '#0d1d3b');
-    sea.addColorStop(1, '#091329');
+  // drawPlain is the globe without WebGL.
+  drawPlain() {
+    const { ctx, cx, cy, r } = this, R = r * EYE / Math.sqrt(EYE * EYE - 1);
+    const sea = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R);
+    sea.addColorStop(0, '#071326'); sea.addColorStop(0.85, '#0a1f3d'); sea.addColorStop(1, '#1b5f96');
     ctx.fillStyle = sea;
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI); ctx.fill();
-    ctx.strokeStyle = 'rgba(147,197,253,.35)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-
-  drawLand() {
-    const { ctx, cx, cy, r, w, h, sinA, cosA, sinB, cosB } = this;
-    // Dots in a few steps of brightness, dimmer toward the rim: a fill style
-    // per dot would be slow.
-    const d = land.dots, size = clamp(r * STEP * RAD * 0.42, 0.9, 5), shades = [[], [], []];
-    for (let i = 0; i < d.length; i += 3) {
-      const z1 = d[i] * sinA + d[i + 2] * cosA, z = d[i + 1] * sinB + z1 * cosB;
-      if (z <= 0.03) continue;
-      const x = cx + r * (d[i] * cosA - d[i + 2] * sinA), y = cy - r * (d[i + 1] * cosB - z1 * sinB);
-      if (x < -5 || y < -5 || x > w + 5 || y > h + 5) continue;
-      shades[z < 0.3 ? 0 : z < 0.6 ? 1 : 2].push(x, y);
-    }
-    shades.forEach((s, i) => {
-      ctx.fillStyle = ['rgba(125,165,225,.22)', 'rgba(125,165,225,.4)', 'rgba(140,180,240,.56)'][i];
-      ctx.beginPath();
-      for (let k = 0; k < s.length; k += 2) {
-        ctx.moveTo(s[k] + size / 2, s[k + 1]);
-        ctx.arc(s[k], s[k + 1], size / 2, 0, 2 * Math.PI);
-      }
-      ctx.fill();
-    });
-    ctx.strokeStyle = 'rgba(147,197,253,.38)';
-    ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fill();
     ctx.lineJoin = 'round';
+    const line = (pts, seen) => {
+      ctx.beginPath();
+      pts.forEach((p, i) => { if (i && seen(p) && seen(pts[i - 1])) { ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(p[0], p[1]); } });
+      ctx.stroke();
+    };
+    ctx.strokeStyle = 'rgba(125,211,252,.55)'; ctx.lineWidth = 0.8;
+    this.coast3 ||= coast.map(l => { const o = []; for (let i = 0; i < l.length; i += 2) o.push(vec(l[i], l[i + 1])); return o; });
+    for (const l of this.coast3) line(l.map(p => this.project(p)), p => p[3] > 1 / EYE);
+    for (const a of this.arcs) {
+      ctx.strokeStyle = this.colors[a.level]; ctx.globalAlpha = Math.min(0.9, a.glow); ctx.lineWidth = 1.6;
+      line(a.screen, p => p[2]);
+      if (a.ms == null || this.still || !a.lit) continue;
+      const p = a.screen[Math.floor(a.flow % 1 * a.screen.length)];
+      if (!p[2]) continue;
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p[0], p[1], 2, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ring traces a circle lying on the ground around a site, rad pixels wide.
+  ring(s, rad) {
+    const { ctx } = this, v = s.v, flat = Math.hypot(v[0], v[2]) || 1;
+    const e = [v[2] / flat, 0, -v[0] / flat], n = [v[1] * e[2], v[2] * e[0] - v[0] * e[2], -v[1] * e[0]], q = rad / this.r;
     ctx.beginPath();
-    for (const l of land.coast) {
-      let pen = false;
-      for (let i = 0; i < l.length; i += 3) {
-        const z1 = l[i] * sinA + l[i + 2] * cosA;
-        if (l[i + 1] * sinB + z1 * cosB <= 0) { pen = false; continue; }
-        const x = cx + r * (l[i] * cosA - l[i + 2] * sinA), y = cy - r * (l[i + 1] * cosB - z1 * sinB);
-        if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-        pen = true;
+    for (let i = 0; i <= 28; i++) {
+      const c = Math.cos(i / 14 * Math.PI) * q, d = Math.sin(i / 14 * Math.PI) * q;
+      const p = this.project([0, 1, 2].map(j => v[j] + e[j] * c + n[j] * d));
+      ctx.lineTo(p[0], p[1]);
+    }
+  }
+
+  drawSite(s, focus) {
+    const { ctx } = this, color = s.down ? this.colors[4] : '#7dd3fc';
+    const on = [this.hover, this.selected].some(x => x && x.kind === 'site' && x.key === s.key);
+    const dim = focus && !on && !this.arcs.some(a => a.lit && (a.a === s.key || a.b === s.key)) ? 0.4 : 1;
+    ctx.strokeStyle = color;
+    const size = on ? 1.5 : 1;
+    if (!this.still) {
+      for (const o of [0, 0.5]) {
+        const t = (this.time * 0.42 + hash(s.key) + o) % 1;
+        ctx.globalAlpha = 0.7 * (1 - t) ** 1.5 * dim;
+        ctx.lineWidth = 1.4;
+        this.ring(s, (5 + 19 * t) * size); ctx.stroke();
       }
     }
-    ctx.stroke();
-  }
-
-  drawArc(a) {
-    const { ctx } = this, p = a.screen, n = p.length - 1;
-    ctx.strokeStyle = this.colors[a.level];
-    ctx.globalAlpha = a.lit ? 0.55 : 0.12;
-    ctx.lineWidth = a.lit ? 1.6 : 1;
-    ctx.beginPath();
-    for (let i = 1; i <= n; i++) {
-      if (!p[i - 1][2] || !p[i][2]) continue;
-      ctx.moveTo(p[i - 1][0], p[i - 1][1]);
-      ctx.lineTo(p[i][0], p[i][1]);
-    }
-    ctx.stroke();
-    // Light runs both ways, and its speed is the latency: a crossing takes
-    // 25 times the round trip. Nothing gets through a dead link.
-    if (a.lit && !this.still && a.ms != null) {
-      const cross = clamp(a.ms * 0.025, 0.7, 6), t = (this.time / cross + a.phase) % 1;
-      this.drawPulse(p, t, 1);
-      this.drawPulse(p, (t + 0.5) % 1, -1);
-    }
+    ctx.globalAlpha = 0.85 * dim;
+    ctx.lineWidth = 1.2;
+    this.ring(s, 7 * size); ctx.stroke();
+    const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, 13 * size);
+    g.addColorStop(0, color); g.addColorStop(0.3, color + '66'); g.addColorStop(1, color + '00');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 13 * size, 0, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = dim;
+    ctx.fillStyle = s.down ? '#fecaca' : '#fff';
+    ctx.beginPath(); ctx.arc(s.x, s.y, 2.6 * size, 0, 2 * Math.PI); ctx.fill();
     ctx.globalAlpha = 1;
-  }
-
-  // drawPulse is a dot at t of the way along the points, with a fading tail.
-  drawPulse(p, t, dir) {
-    const { ctx } = this, n = p.length - 1, at = u => {
-      const f = (dir > 0 ? u : 1 - u) * n, i = Math.min(n - 1, Math.floor(f)), k = f - i;
-      return p[i][2] && p[i + 1][2] ? [p[i][0] + (p[i + 1][0] - p[i][0]) * k, p[i][1] + (p[i + 1][1] - p[i][1]) * k] : null;
-    };
-    const TAIL = 0.22, PARTS = 9;
-    for (let i = 0; i < PARTS; i++) {
-      const u0 = t - TAIL * (1 - i / PARTS), u1 = t - TAIL * (1 - (i + 1) / PARTS);
-      if (u0 < 0) continue;
-      const q = at(u0), s = at(u1);
-      if (!q || !s) continue;
-      ctx.globalAlpha = 0.9 * ((i + 1) / PARTS) ** 1.5;
-      ctx.lineWidth = 1 + 1.6 * (i + 1) / PARTS;
-      ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(s[0], s[1]); ctx.stroke();
-    }
-    const head = at(t);
-    if (!head) return;
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(head[0], head[1], 1.7, 0, 2 * Math.PI); ctx.fill();
-  }
-
-  drawSite(s) {
-    const { ctx } = this, color = s.down ? this.colors[4] : '#e0f2fe';
-    const on = [this.hover, this.selected].some(x => x && x.kind === 'site' && x.key === s.key);
-    ctx.strokeStyle = ctx.fillStyle = color;
-    if (!this.still) {
-      const t = (this.time * 0.5 + hash(s.key)) % 1;
-      ctx.globalAlpha = 0.5 * (1 - t);
-      ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(s.x, s.y, 4 + 10 * t, 0, 2 * Math.PI); ctx.stroke();
-    }
-    ctx.globalAlpha = 0.25;
-    ctx.beginPath(); ctx.arc(s.x, s.y, on ? 10 : 7, 0, 2 * Math.PI); ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.beginPath(); ctx.arc(s.x, s.y, on ? 4.5 : 3.5, 0, 2 * Math.PI); ctx.fill();
   }
 
   // Labels take the first free spot of a few. The ones shown go first and
@@ -393,45 +439,62 @@ export class Globe {
     ctx.textBaseline = 'middle';
     for (const s of this.sites) {
       if (!s.front) continue;
-      const tw = ctx.measureText(s.label).width + 12;
+      const badge = s.count > 1 ? String(s.count) : '', bw = badge ? ctx.measureText(badge).width + 10 : 0;
+      const tw = ctx.measureText(s.label).width + 28 + (badge ? bw + 5 : 0), g = 16;
       const own = focus && focus.kind === 'site' && focus.key === s.key;
       const linked = !focus || own || this.arcs.some(a => a.lit && (a.a === s.key || a.b === s.key));
-      want.push({ key: 's' + s.key, text: s.label, tw, rank: own ? 0 : linked ? 1 : 3, color: s.down ? this.colors[4] : '#f1f5f9',
-        slots: [[s.x + 9 + tw / 2, s.y], [s.x - 9 - tw / 2, s.y], [s.x, s.y - 19], [s.x, s.y + 19],
-          [s.x + 6 + tw / 2, s.y - 17], [s.x + 6 + tw / 2, s.y + 17], [s.x - 6 - tw / 2, s.y - 17], [s.x - 6 - tw / 2, s.y + 17]] });
+      want.push({ key: 's' + s.key, text: s.label, tw, th: 24, badge, bw, own, site: true, down: s.down, rank: own ? 0 : linked ? 1 : 3,
+        slots: [[s.x + g + tw / 2, s.y], [s.x - g - tw / 2, s.y], [s.x + 8 + tw / 2, s.y - 23], [s.x + 8 + tw / 2, s.y + 23],
+          [s.x - 8 - tw / 2, s.y - 23], [s.x - 8 - tw / 2, s.y + 23], [s.x, s.y - 28], [s.x, s.y + 28],
+          [s.x + 14 + tw / 2, s.y - 46], [s.x + 14 + tw / 2, s.y + 46], [s.x - 14 - tw / 2, s.y - 46], [s.x - 14 - tw / 2, s.y + 46]] });
     }
     for (const a of this.arcs) {
-      if (!a.lit) continue;
+      if (!a.lit || a.grow < 1) continue;
       const p = a.screen, slots = [0.5, 0.4, 0.6, 0.3, 0.7].map(t => p[Math.round(t * (p.length - 1))]).map(q => q[2] ? q : null);
       // An arc shorter than its own label has no room for one, unless asked for.
       const len = Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]);
       const tw = ctx.measureText(a.text).width + 12;
-      if (!focus && len < tw) continue;
-      want.push({ key: 'a' + a.key, text: a.text, tw, rank: focus ? 0.5 : 2, color: this.colors[a.level], slots, pill: true });
+      if (!focus && len < tw * 1.3) continue;
+      want.push({ key: 'a' + a.key, text: a.text, tw, th: 18, rank: focus ? 0.5 : 2, color: this.colors[a.level], slots });
     }
     const shown = k => (this.labels.get(k) || { alpha: 0 }).alpha > 0;
     want.sort((a, b) => a.rank - b.rank || shown(b.key) - shown(a.key));
-    const taken = this.sites.filter(s => s.front).map(s => [s.x - 5, s.y - 5, s.x + 5, s.y + 5]);
-    const free = b => b[0] > 2 && b[1] > 2 && b[2] < w - 2 && b[3] < h - 2 &&
-      !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+    const taken = this.sites.filter(s => s.front).map(s => [s.x - 6, s.y - 6, s.x + 6, s.y + 6]);
+    const right = w - this.inset.right, bottom = h - this.inset.bottom;
+    const free = b => b[0] > 2 && b[1] > this.inset.top && b[2] < right - 2 && b[3] < bottom - 2 &&
+      !taken.some(t => b[0] < t[2] + 2 && b[2] > t[0] - 2 && b[1] < t[3] + 2 && b[3] > t[1] - 2);
     const step = this.still ? 1 : (this.dt || 0) * 5, seen = new Set();
     for (const l of want) {
       const st = this.labels.get(l.key) || { alpha: 0, slot: 0 };
       const order = [st.slot, ...l.slots.keys()].filter((s, i, arr) => arr.indexOf(s) === i);
-      const box = s => { const q = l.slots[s]; return q && [q[0] - l.tw / 2, q[1] - 9, q[0] + l.tw / 2, q[1] + 9]; };
+      const box = s => { const q = l.slots[s]; return q && [q[0] - l.tw / 2, q[1] - l.th / 2, q[0] + l.tw / 2, q[1] + l.th / 2]; };
       const slot = order.find(s => { const b = box(s); return b && free(b); });
       if (slot === undefined) continue; // no room: fades out by not being seen
-      const b = box(slot);
+      const b = box(slot), y = b[1] + l.th / 2;
       taken.push(b);
       seen.add(l.key);
       st.alpha = slot === st.slot ? Math.min(1, st.alpha + step) : step;
       st.slot = slot;
       this.labels.set(l.key, st);
-      ctx.globalAlpha = st.alpha * (l.rank === 3 ? 0.35 : 1);
-      ctx.fillStyle = l.pill ? 'rgba(8,15,32,.82)' : 'rgba(8,15,32,.55)';
-      ctx.beginPath(); ctx.roundRect(b[0], b[1], l.tw, 18, 9); ctx.fill();
-      ctx.fillStyle = l.color;
-      ctx.fillText(l.text, b[0] + 6, b[1] + 9.5);
+      ctx.globalAlpha = st.alpha * (l.rank === 3 ? 0.4 : 1);
+      ctx.fillStyle = l.site ? 'rgba(6,14,28,.74)' : 'rgba(3,8,18,.72)';
+      ctx.beginPath(); ctx.roundRect(b[0], b[1], l.tw, l.th, l.site ? 7 : 9); ctx.fill();
+      if (!l.site) {
+        ctx.fillStyle = l.color;
+        ctx.fillText(l.text, b[0] + 6, y + 0.5);
+        continue;
+      }
+      ctx.strokeStyle = l.own ? '#7dd3fc' : 'rgba(125,190,240,.26)';
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = l.down ? this.colors[4] : this.colors[0];
+      ctx.beginPath(); ctx.arc(b[0] + 11, y, 3, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = '#e8f3ff';
+      ctx.fillText(l.text, b[0] + 20, y + 0.5);
+      if (!l.badge) continue;
+      ctx.fillStyle = 'rgba(56,189,248,.2)';
+      ctx.beginPath(); ctx.roundRect(b[2] - l.bw - 6, y - 8, l.bw, 16, 5); ctx.fill();
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillText(l.badge, b[2] - l.bw - 1, y + 0.5);
     }
     for (const k of this.labels.keys()) if (!seen.has(k)) this.labels.delete(k);
     ctx.globalAlpha = 1;

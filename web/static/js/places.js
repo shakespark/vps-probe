@@ -30,3 +30,19 @@ export function placeOf(node) {
   const r = node.region || '';
   return PLACES[r] || PLACES[r.split('-')[0]] || null;
 }
+
+// Names for the codes above that say more than a country.
+const CITIES = {
+  'CN-BJ': '北京', 'CN-SH': '上海', 'CN-GZ': '广州', 'CN-SZ': '深圳', 'CN-CD': '成都', 'JP-TYO': '东京', 'JP-OSA': '大阪',
+  'US-LA': '洛杉矶', 'US-LAX': '洛杉矶', 'US-SJ': '圣何塞', 'US-SJC': '圣何塞', 'US-CA': '加州', 'US-SF': '旧金山', 'US-SEA': '西雅图', 'US-WA': '西雅图',
+  'US-NY': '纽约', 'US-NYC': '纽约', 'US-NJ': '新泽西', 'US-CHI': '芝加哥', 'US-IL': '芝加哥', 'US-DAL': '达拉斯', 'US-TX': '达拉斯', 'US-MIA': '迈阿密',
+  'US-FL': '迈阿密', 'US-ATL': '亚特兰大', 'US-VA': '弗吉尼亚', 'US-PHX': '凤凰城', 'US-LV': '拉斯维加斯', 'US-DEN': '丹佛',
+};
+
+// placeName is what people call a region code; a code it doesn't know stays
+// as written.
+export function placeName(region) {
+  if (CITIES[region]) return CITIES[region];
+  if (!PLACES[region]) return region;
+  try { return new Intl.DisplayNames('zh-CN', { type: 'region', style: 'short' }).of(region); } catch { return region; }
+}
