@@ -9,14 +9,16 @@
 | 总览 | 节点详情 |
 |---|---|
 | ![总览](docs/img/overview.png) | ![节点详情](docs/img/node.png) |
-| **时延矩阵与链路可用性** | **告警** |
-| ![时延](docs/img/ping.png) | ![告警](docs/img/alerts.png) |
+| **地球** | **时延矩阵** |
+| ![地球](docs/img/globe.png) | ![时延](docs/img/ping.png) |
+| **链路可用性** | **告警** |
+| ![可用性](docs/img/avail.png) | ![告警](docs/img/alerts.png) |
 
 ## 功能
 
 - **资源**：CPU（含 steal、软中断）、负载、内存 / Swap、磁盘、各网卡网速和包速率、TCP / UDP 连接数；10 秒一个点，保留 48 小时原始数据、30 天 5 分钟聚合、400 天 1 小时聚合。
 - **流量**：按每台机器自己的计费周期（重置日、重置时刻）累计，agent 重启、VPS 重启、计数器归零都不丢；配额进度、每日用量、周期结算和每周汇总。
-- **时延**：节点两两互 ping 的矩阵、每条链路的历史曲线（按丢包着色）和 24 小时 / 7 天 / 30 天可用率；还能测经隧道（端口转发、VPN）的时延。
+- **时延**：节点两两互 ping 的矩阵、每条链路的历史曲线（按丢包着色）和 24 小时 / 7 天 / 30 天可用率；一个会转的地球，画出各地之间的时延；还能测经隧道（端口转发、VPN）的时延。
 - **告警**：离线、CPU / 内存 / 磁盘、链路丢包、流量配额档位、到期提醒、上报 IP 变化；**DDoS 识别**（入站远大于出站，附包速率和其他节点到它的丢包作为证据）和被利用对外攻击的识别。Telegram 和任意 webhook（Bark、ntfy、Discord、Server 酱……）。
 - **部署**：服务端一个程序加一个 SQLite 文件，迁移只要两个文件；agent 一个 5 MB 的静态程序，普通用户运行。一条命令加节点，一条命令在 VPS 上装好 agent。
 - 深色 / 浅色自适应，手机可用；页面的地址带着时间范围和筛选条件，可以收藏和分享。
@@ -71,7 +73,7 @@
 **1. 在服务端下载发布包并验证签名**
 
 ```sh
-V=0.4.2
+V=0.5.0
 B=https://github.com/shakespark/vps-probe/releases/download/v$V
 curl -fLO $B/vps-probe-$V-linux-amd64.tar.gz -fLO $B/vps-probe-$V.sha256 -fLO $B/vps-probe-$V.sha256.sig
 

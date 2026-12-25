@@ -431,7 +431,7 @@
   function nodeView(n) {
     const t = lastTick(n), v = inst(n, t), boot = T0 - n.upDays * DAY + seed(n.id) % 3600;
     const cur = periods(n, 1)[0];
-    const view = { id: n.id, name: n.name, region: n.region, group: n.group, online: alive(n, now()), plan: null, quota: quotaOf(n, cur) };
+    const view = { id: n.id, name: n.name, region: n.region, group: n.group, location: n.id === 'tw-1' ? null : n.at, online: alive(n, now()), plan: null, quota: quotaOf(n, cur) };
     if (expiry(n)) {
       view.plan = { expire_at: expiry(n), days: dayIndex(fromYMD(expiry(n))) - dayIndex(now()), price: n.price };
       if (n.renew) view.plan.renew_months = n.renew;

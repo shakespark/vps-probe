@@ -110,7 +110,7 @@ systemctl restart vps-probe-server
 ```
 
 - `-ping-addr`：其他节点 ping 它用的公网地址（IP 或域名）。不写就没有节点 ping 它（家里的机器、NAT 后面的机器）。
-- `-name`、`-region`、`-group` 可选。配额、到期日这些在 `server.yml` 里手工写，见示例配置。
+- `-name`、`-region`、`-group` 可选。地球页按 `region` 给节点定位；想更准，或者国家很大（US、CN），在 `server.yml` 那个节点下写 `location: [纬度, 经度]`，重启服务端生效。配额、到期日这些在 `server.yml` 里手工写，见示例配置。
 - `add-node` 只在文件里插入这一个节点，其余内容（注释、格式）一个字都不动；插入后的配置通不过校验时不改文件。
 - 没填 `public_addr` 时要带 `-server 服务端地址:9527`。服务端本机的 agent 用 `-server 127.0.0.1:9527`。
 

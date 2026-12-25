@@ -12,6 +12,8 @@ import { route, show } from './js/router.js';
 import { overviewPage } from './pages/overview.js';
 import { nodePage } from './pages/node.js';
 import { matrixPage, linkPage } from './pages/ping.js';
+import { availPage } from './pages/avail.js';
+import { globePage } from './pages/globe.js';
 import { trafficPage } from './pages/traffic.js';
 import { alertsPage } from './pages/alerts.js';
 
@@ -19,6 +21,8 @@ route(/^\/$/, overviewPage);
 route(/^\/node\/([^/]+)$/, nodePage);
 route(/^\/ping$/, matrixPage);
 route(/^\/ping\/([^/]+)\/([^/]+)$/, linkPage);
+route(/^\/avail$/, availPage);
+route(/^\/globe$/, globePage);
 route(/^\/traffic$/, trafficPage);
 route(/^\/alerts$/, alertsPage);
 

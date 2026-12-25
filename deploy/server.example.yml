@@ -26,6 +26,7 @@ nodes: []
   #   token: "<每台一个，gen-token 生成>"
   #   region: HK                  # 可选：地区代码，卡片上的角标
   #   group: 亚洲                 # 可选：总览页按分组切换
+  #   location: [22.3, 114.2]     # 可选：在地球页上的位置 [纬度, 经度]；不写时按 region 放
   #   traffic:                    # 可选：流量配额和计费周期
   #     quota_gb: 1000            # GB 按 1024³ 字节计；不写或 0 表示不限
   #     quota_mode: sum           # 配额算哪部分：sum 收+发（默认）| max 取大 | tx 只算发 | rx 只算收

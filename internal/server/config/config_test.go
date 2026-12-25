@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +25,8 @@ func TestDefaults(t *testing.T) {
 	if n.Name != "hk-1" || n.Traffic.QuotaMode != QuotaSum || n.Traffic.ResetDay != 1 || n.Traffic.ResetTime != "00:00" {
 		t.Fatalf("node defaults: %+v", n)
 	}
-	c, err = Parse([]byte("nodes:\n  - {id: hk-1, token: " + tokA + ", region: us-la, group: 美国}\n"))
-	if err != nil || c.Nodes[0].Region != "US-LA" || c.Nodes[0].Group != "美国" {
+	c, err = Parse([]byte("nodes:\n  - {id: hk-1, token: " + tokA + ", region: us-la, group: 美国, location: [34.05, -118.2]}\n"))
+	if err != nil || c.Nodes[0].Region != "US-LA" || c.Nodes[0].Group != "美国" || !slices.Equal(c.Nodes[0].Location, []float64{34.05, -118.2}) {
 		t.Fatalf("region/group: %+v %v", c.Nodes[0], err)
 	}
 	if time.Duration(c.Retention.H1) != 400*24*time.Hour || c.Backup.Keep != 7 {
@@ -74,6 +75,10 @@ func TestRejects(t *testing.T) {
 		"bad reset day":   "nodes:\n  - {id: a, token: " + tokA + ", traffic: {reset_day: 32}}\n",
 		"bad reset time":  "nodes:\n  - {id: a, token: " + tokA + ", traffic: {reset_time: 25:00}}\n",
 		"bad region":      "nodes:\n  - {id: a, token: " + tokA + ", region: 香港}\n",
+		"location: one":   "nodes:\n  - {id: a, token: " + tokA + ", location: [22.3]}\n",
+		"location: range": "nodes:\n  - {id: a, token: " + tokA + ", location: [114.2, 22.3]}\n",
+		"location: nan":   "nodes:\n  - {id: a, token: " + tokA + ", location: [.nan, 22.3]}\n",
+		"location: empty": "nodes:\n  - {id: a, token: " + tokA + ", location: []}\n",
 		"long region":     "nodes:\n  - {id: a, token: " + tokA + ", region: ABCDEFGHI}\n",
 		"long group":      "nodes:\n  - {id: a, token: " + tokA + ", group: '" + strings.Repeat("组", MaxGroupLen+1) + "'}\n",
 	} {

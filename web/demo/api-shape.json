@@ -7,6 +7,9 @@
     "{}": {
      "group": "string",
      "id": "string",
+     "location": {
+      "[]": "number"
+     },
      "name": "string",
      "online": "bool",
      "plan": {

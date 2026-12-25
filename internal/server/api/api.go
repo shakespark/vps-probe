@@ -104,14 +104,15 @@ func secure(h http.Handler) http.Handler {
 }
 
 type nodeView struct {
-	ID     string        `json:"id"`
-	Name   string        `json:"name"`
-	Region string        `json:"region,omitempty"`
-	Group  string        `json:"group,omitempty"`
-	Online bool          `json:"online"`
-	Plan   *planView     `json:"plan"`   // null without an expiry date
-	Quota  *quotaView    `json:"quota"`  // null when unlimited
-	Status *store.Status `json:"status"` // null if it never reported
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Region   string        `json:"region,omitempty"`
+	Group    string        `json:"group,omitempty"`
+	Location []float64     `json:"location"` // latitude, longitude; null = place it by region
+	Online   bool          `json:"online"`
+	Plan     *planView     `json:"plan"`   // null without an expiry date
+	Quota    *quotaView    `json:"quota"`  // null when unlimited
+	Status   *store.Status `json:"status"` // null if it never reported
 }
 
 // planView is the node's plan as of now: the next expiry date (rolled
@@ -153,7 +154,7 @@ func (a *API) nodes(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, err)
 			return
 		}
-		v := nodeView{ID: n.ID, Name: n.Name, Region: n.Region, Group: n.Group, Online: st.Online(now), Status: st}
+		v := nodeView{ID: n.ID, Name: n.Name, Region: n.Region, Group: n.Group, Location: n.Location, Online: st.Online(now), Status: st}
 		if date, days, ok := n.Plan.Expiry(now, a.cfg.Location); ok {
 			v.Plan = &planView{ExpireAt: date, Days: days, RenewMonths: n.Plan.RenewMonths, Price: n.Plan.Price}
 		}

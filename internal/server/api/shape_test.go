@@ -169,7 +169,7 @@ func emptyArrays(s any, path string) []string {
 func TestAPIShape(t *testing.T) {
 	cfg, err := config.Parse([]byte(`
 nodes:
-  - {id: hk-1, name: 香港, token: abcdefghijklmnopqrstuvwxyz0123456789, region: hk, group: 亚洲,
+  - {id: hk-1, name: 香港, token: abcdefghijklmnopqrstuvwxyz0123456789, region: hk, group: 亚洲, location: [22.3, 114.2],
      traffic: {quota_gb: 1000}, plan: {expire_at: 2099-01-01, renew_months: 12, price: "$10/年"}, ping: {addr: 192.0.2.1}}
   - {id: tyo-1, token: bcdefghijklmnopqrstuvwxyz0123456789a, ping: {addr: 192.0.2.2}}
 notify:

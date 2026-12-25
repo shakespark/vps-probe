@@ -1,70 +1,63 @@
-// Latency: the matrix of every link now, each link's availability over
-// time, and one link's history.
+// Latency: the matrix of every link now, and one link's history.
 
 import { api, enc, nodeURL } from '../js/api.js';
-import { h, cls, kv, picker, seg, empty } from '../js/dom.js';
-import { fmtMs, fmtPct, fmtAvail, nowSec } from '../js/format.js';
+import { h, cls, kv, seg, empty } from '../js/dom.js';
+import { fmtMs, fmtPct, nowSec } from '../js/format.js';
 import { Chart, col, points, line, timeOption, rightAxis, latencyCap, capNote, DASHED,
   RANGES, rangeSeconds, rangeInterval } from '../js/charts.js';
 import { go } from '../js/router.js';
 
-const WINDOWS = [['5m', '5 分钟'], ['15m', '15 分钟'], ['1h', '1 小时']];
-const AVAIL_RANGES = [['24h', '24 小时'], ['7d', '7 天'], ['30d', '30 天']];
-const AVAIL_EVERY = 60000; // the strips come from 5m rollups; no need to poll them every 10s
-const DEFAULTS = { window: '5m', range: '24h', src: '' };
-const label = (options, value) => (options.find(o => o[0] === value) || options[0])[1];
+export const WINDOWS = [['5m', '5 分钟'], ['15m', '15 分钟'], ['1h', '1 小时']];
+const DEFAULTS = { window: '5m' };
+export const label = (options, value) => (options.find(o => o[0] === value) || options[0])[1];
 
-const linkHref = (src, dst) => `#/ping/${enc(src)}/${enc(dst)}`;
-const linkKey = l => l.src + '\n' + l.dst;
+export const linkHref = (src, dst) => `#/ping/${enc(src)}/${enc(dst)}`;
+export const linkKey = l => l.src + '\n' + l.dst;
+export const legend = (...items) => h('div', { class: 'legend muted' },
+  items.map(([className, text]) => h('span', { class: className, text })));
 
-function latClass(link) {
-  if (link.avg == null) return 'lat4';
-  let lvl = link.avg < 30 ? 0 : link.avg < 80 ? 1 : link.avg < 150 ? 2 : link.avg < 250 ? 3 : 4;
-  if (link.loss_pct >= 20) lvl = 4;
-  else if (link.loss_pct >= 5) lvl = Math.max(lvl, 3);
-  return 'lat' + lvl;
+// latLevel grades a link from 0 (good) to 4 (bad, or nothing gets through).
+export function latLevel(link) {
+  if (link.avg == null) return 4;
+  const lvl = link.avg < 30 ? 0 : link.avg < 80 ? 1 : link.avg < 150 ? 2 : link.avg < 250 ? 3 : 4;
+  return link.loss_pct >= 20 ? 4 : link.loss_pct >= 5 ? Math.max(lvl, 3) : lvl;
 }
 
+// worstLinks is a column of a "network quality" panel: a title and the
+// links to look at first, as [link, text, class].
+export const worstLinks = (title, items, none, nameOf) => h('div', { class: 'q-col' }, h('div', { class: 'k', text: title }),
+  items.length ? items.map(([l, text, className]) => h('a', { class: 'q-item', href: linkHref(l.src, l.dst) },
+    h('span', { class: 'q-name', text: `${nameOf(l.src)} → ${nameOf(l.dst)}` }), h('span', { class: cls('num', className), text })))
+    : h('div', { class: 'muted', text: none }));
+// top is the n links with the highest key above 0.
+export const top = (links, key, n) => links.filter(l => key(l) > 0).sort((a, b) => key(b) - key(a)).slice(0, n);
+
 export function matrixPage(_, query) {
-  const q = query(DEFAULTS);
-  const set = changes => go(changes, DEFAULTS);
+  const q = query(DEFAULTS), windowText = label(WINDOWS, q.window);
   const wrap = h('div', { class: 'table-wrap' });
   const quality = h('div', { class: 'quality' });
-  const strips = h('div', { class: 'avail' });
-  const srcSel = picker(v => set({ src: v }));
-  const windowText = label(WINDOWS, q.window), rangeText = label(AVAIL_RANGES, q.range);
-  let avail = null, availAt = 0;
-  const legend = (...items) => h('div', { class: 'legend muted' }, items.map(([className, text]) => h('span', { class: className, text })));
   const el = h('div', null,
     h('div', { class: 'row' }, h('h1', { text: '时延' }), h('span', { class: 'spacer' }),
-      h('span', { class: 'muted', text: '统计窗口' }), seg(WINDOWS, q.window, v => set({ window: v }))),
+      h('span', { class: 'muted', text: '统计窗口' }), seg(WINDOWS, q.window, v => go({ window: v }, DEFAULTS))),
     h('div', { class: 'panel section' }, h('h2', { text: '网络质量' }), quality),
     h('div', { class: 'panel section' }, h('h2', { text: `时延矩阵（最近 ${windowText}）` }), wrap,
       legend(['l0', '< 30 ms'], ['l1', '< 80 ms'], ['l2', '< 150 ms'], ['l3', '< 250 ms 或丢包 ≥ 5%'],
-        ['l4', '更高 / 丢包 ≥ 20% / 不通'], [null, '行 = 发起方，列 = 目标；点击格子查看历史'])),
-    h('div', { class: 'panel section' },
-      h('div', { class: 'row filters' }, h('h2', { text: '链路可用性' }), h('span', { class: 'spacer' }),
-        seg(AVAIL_RANGES, q.range, v => set({ range: v })), srcSel),
-      strips,
-      legend(['a-up', '正常'], ['a-lossy', '丢包 ≥ 1%'], ['a-part', '部分时段不可用'], ['a-down', '一半以上时段不可用'],
-        ['a-none', '无数据'], [null, '某个 5 分钟丢包 ≥ 20% 记为不可用；可用率 = 可用的 5 分钟 / 有数据的 5 分钟'])));
+        ['l4', '更高 / 丢包 ≥ 20% / 不通'], [null, '行 = 发起方，列 = 目标；点击格子查看历史'])));
   return {
     nav: 'ping',
     el,
     async refresh() {
-      const stale = Date.now() - availAt >= AVAIL_EVERY;
-      const [data, nodes, av] = await Promise.all([api('/api/ping/matrix?window=' + enc(q.window)), api('/api/nodes'),
-        stale ? api('/api/ping/availability?range=' + enc(q.range)) : avail]);
-      if (stale) { avail = av; availAt = Date.now(); }
+      const [data, nodes] = await Promise.all([api('/api/ping/matrix?window=' + enc(q.window)), api('/api/nodes')]);
       const names = new Map(nodes.map(n => [n.id, n.name]));
       const nameOf = id => names.get(id) || id;
       // Columns: the nodes, then targets that are not nodes (tunnel probes).
-      const extra = [...new Set([...data.links, ...avail.links].map(l => l.dst).filter(d => !names.has(d)))].sort();
-      const cols = [...data.nodes, ...extra];
-      quality.replaceChildren(...qualityCols(data.links, avail, nameOf, windowText, rangeText));
-      srcSel.fill([['', '全部发起方'], ...data.nodes.map(id => [id, nameOf(id)])], q.src);
-      if (stale) strips.replaceChildren(...stripRows(avail, q.src, data.nodes, cols, nameOf)); // unchanged otherwise
-      wrap.replaceChildren(data.links.length ? matrix(data, cols, nameOf) : empty('这个窗口内没有时延数据'));
+      const extra = [...new Set(data.links.map(l => l.dst).filter(d => !names.has(d)))].sort();
+      quality.replaceChildren(
+        worstLinks('丢包最多', top(data.links, l => l.loss_pct, 3).map(l =>
+          [l, l.avg == null ? '不通' : '丢包 ' + fmtPct(l.loss_pct, 1), l.loss_pct >= 20 ? 'bad' : 'warn']), '没有丢包', nameOf),
+        worstLinks('抖动最大', top(data.links.filter(l => l.jitter != null), l => l.jitter, 3).map(l =>
+          [l, '抖动 ' + fmtMs(l.jitter), null]), '没有数据', nameOf));
+      wrap.replaceChildren(data.links.length ? matrix(data, [...data.nodes, ...extra], nameOf) : empty('这个窗口内没有时延数据'));
     },
   };
 }
@@ -80,74 +73,11 @@ function matrix(data, cols, nameOf) {
       if (!l) return h('td', { class: 'muted', text: '' });
       const tip = `${src} → ${dst}\n平均 ${fmtMs(l.avg)}  最小 ${fmtMs(l.min)}  最大 ${fmtMs(l.max)}\n` +
         `抖动 ${fmtMs(l.jitter)}  丢包 ${fmtPct(l.loss_pct)}（${l.lost}/${l.sent}）`;
-      return h('td', { class: 'cell ' + latClass(l), title: tip, onclick: () => { location.hash = linkHref(src, dst); } },
+      return h('td', { class: 'cell lat' + latLevel(l), title: tip, onclick: () => { location.hash = linkHref(src, dst); } },
         h('span', { class: 'ms', text: l.avg == null ? '不通' : fmtMs(l.avg) }),
         l.loss_pct > 0 && l.avg != null ? h('span', { class: 'loss', text: '丢包 ' + fmtPct(l.loss_pct, 0) }) : null);
     })));
   return h('table', { class: 'matrix' }, h('thead', null, head), h('tbody', null, rows));
-}
-
-// The three worst links by a few measures: what to look at first.
-function qualityCols(links, avail, nameOf, windowText, rangeText) {
-  const column = (title, items, none) => h('div', { class: 'q-col' }, h('div', { class: 'k', text: title }),
-    items.length ? items.map(([l, text, className]) => h('a', { class: 'q-item', href: linkHref(l.src, l.dst) },
-      h('span', { class: 'q-name', text: `${nameOf(l.src)} → ${nameOf(l.dst)}` }), h('span', { class: cls('num', className), text })))
-      : h('div', { class: 'muted', text: none }));
-  const worst = (arr, key) => arr.filter(l => key(l) > 0).sort((a, b) => key(b) - key(a)).slice(0, 3);
-  // Only links still measured: a link no longer pinged keeps old data in the range.
-  const measured = new Set(links.map(linkKey));
-  return [
-    column(`丢包最多（${windowText}）`, worst(links, l => l.loss_pct).map(l =>
-      [l, l.avg == null ? '不通' : '丢包 ' + fmtPct(l.loss_pct, 1), l.loss_pct >= 20 ? 'bad' : 'warn']), '没有丢包'),
-    column(`抖动最大（${windowText}）`, worst(links.filter(l => l.jitter != null), l => l.jitter).map(l =>
-      [l, '抖动 ' + fmtMs(l.jitter), null]), '没有数据'),
-    column(`可用率最低（${rangeText}）`, worst(avail.links.filter(a => a.avail_pct != null && measured.has(linkKey(a))), a => 100 - a.avail_pct)
-      .map(a => [a, '可用 ' + fmtAvail(a.avail_pct), a.avail_pct < 99 ? 'bad' : 'warn']), '全部 100%'),
-  ];
-}
-
-function availClass(c, i) {
-  const p = c.periods[i], d = c.down[i];
-  if (!p) return 'a-none';
-  if (d * 2 >= p) return 'a-down';
-  if (d > 0) return 'a-part';
-  return c.lost[i] * 100 >= c.sent[i] ? 'a-lossy' : 'a-up';
-}
-
-const fmtCellTime = new Intl.DateTimeFormat('zh-CN',
-  { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-
-// One row per link: a strip of cells like a status page's heartbeat bar.
-function stripRows(avail, onlySrc, nodes, cols, nameOf) {
-  const order = (arr, v) => { const i = arr.indexOf(v); return i < 0 ? arr.length : i; };
-  const links = avail.links.filter(a => !onlySrc || a.src === onlySrc)
-    .sort((a, b) => order(nodes, a.src) - order(nodes, b.src) || order(cols, a.dst) - order(cols, b.dst));
-  if (!links.length) return [empty('这段时间内没有时延数据')];
-  // Every link shares the same cells: label them once. Formatting a date
-  // builds a formatter per call unless one is reused, far too slow for
-  // thousands of cells.
-  const t = i => fmtCellTime.format(new Date((avail.from + i * avail.cell) * 1000));
-  const when = Array.from({ length: avail.n }, (_, i) => `${t(i)} – ${t(i + 1)}`);
-  const out = [];
-  let src = null;
-  for (const a of links) {
-    if (a.src !== src) {
-      src = a.src;
-      out.push(h('div', { class: 'avail-src', text: nameOf(src) + ' →' }));
-    }
-    const c = a.cells;
-    const cells = c.periods.map((p, i) => h('span', { class: availClass(c, i), title: p
-      ? `${when[i]}\n可用 ${p - c.down[i]} / ${p} 个 5 分钟\n丢包 ${fmtPct(100 * c.lost[i] / c.sent[i], 2)}  平均 ${fmtMs(c.avg[i])}`
-      : `${when[i]}\n无数据` }));
-    out.push(h('a', { class: 'avail-row', href: linkHref(a.src, a.dst) },
-      h('span', { class: 'avail-name', text: nameOf(a.dst), title: `${a.src} → ${a.dst}` }),
-      h('span', { class: 'strip' }, cells),
-      h('span', { class: 'avail-stats num' },
-        h('span', { class: a.avail_pct < 99 ? 'bad' : a.avail_pct < 100 ? 'warn' : null, text: fmtAvail(a.avail_pct) }),
-        h('span', { class: 'muted', text: '丢包 ' + (a.sent ? fmtPct(100 * a.lost / a.sent, 2) : '—') }),
-        h('span', { class: 'muted', text: fmtMs(a.avg) }))));
-  }
-  return out;
 }
 
 // ---- one link ----
@@ -185,7 +115,7 @@ export function linkPage([src, dst], query) {
     LOSS_LEVELS.map(([, className, text]) => h('span', { class: className, text }))), chart.box);
   const stats = h('div', { class: 'summary' });
   const el = h('div', null,
-    h('div', { class: 'row' }, h('a', { href: '#/ping', text: '← 时延矩阵' })),
+    h('div', { class: 'row' }, h('a', { href: '#/ping', text: '← 时延矩阵' }), h('a', { href: '#/avail', text: '← 可用性' })),
     h('div', { class: 'panel section' }, h('h1', { text: `${src} → ${dst}` }), stats),
     h('div', { class: 'row section' }, h('span', { class: 'muted', text: '时间范围' }),
       seg(RANGES, range, v => go({ range: v }, LINK_DEFAULTS))),

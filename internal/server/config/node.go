@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -22,6 +23,9 @@ type Node struct {
 	// a group for the overview tabs.
 	Region string `yaml:"region"`
 	Group  string `yaml:"group"`
+	// Where the node is on the globe page: latitude, longitude in degrees.
+	// None = the page places it by region.
+	Location []float64 `yaml:"location"`
 
 	Traffic Traffic `yaml:"traffic"`
 	Plan    Plan    `yaml:"plan"`
@@ -133,6 +137,10 @@ func (c *Config) validateNodes(p *problems) map[string]bool {
 		}
 		if !oneLine(n.Group, MaxGroupLen) {
 			p.add("nodes[%s].group: at most %d characters on one line", n.ID, MaxGroupLen)
+		}
+		// Written so that NaN fails too.
+		if l := n.Location; l != nil && !(len(l) == 2 && math.Abs(l[0]) <= 90 && math.Abs(l[1]) <= 180) {
+			p.add("nodes[%s].location: want [latitude, longitude] in degrees, e.g. [22.3, 114.2]", n.ID)
 		}
 		n.Traffic.validate(p, n.ID)
 		n.Plan.validate(p, n.ID)
