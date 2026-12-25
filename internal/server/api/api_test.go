@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -233,11 +234,41 @@ func TestUI(t *testing.T) {
 		t.Fatalf("revalidate app.js = %d", rec.Code)
 	}
 
-	// The tab icon the page links to; nosniff makes the type matter.
-	if !strings.Contains(get(t, h, "GET", "/").Body.String(), `href="/static/icon.svg"`) {
-		t.Error("index.html doesn't link /static/icon.svg")
+	// The page loads its own files from a versioned address, kept for good
+	// by browsers and CDNs; vendor files have their version in the name.
+	index := get(t, h, "GET", "/").Body.String()
+	links := regexp.MustCompile(`"(/static/[^"]+)"`).FindAllStringSubmatch(index, -1)
+	if len(links) < 4 {
+		t.Fatalf("index.html links %d files", len(links))
 	}
-	if rec := get(t, h, "GET", "/static/icon.svg"); rec.Code != 200 || rec.Header().Get("Content-Type") != "image/svg+xml" {
+	var base string
+	for _, l := range links {
+		rec := get(t, h, "GET", l[1])
+		if rec.Code != 200 || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+			t.Errorf("GET %s = %d, cache-control %q", l[1], rec.Code, rec.Header().Get("Cache-Control"))
+		}
+		if v, ok := strings.CutSuffix(l[1], "app.js"); ok {
+			base = v
+		}
+	}
+	if !strings.HasPrefix(base, "/static/v-") {
+		t.Fatalf("app.js is loaded from %q", base)
+	}
+	// What app.js imports, relative to itself.
+	if rec := get(t, h, "GET", base+"pages/globe.js"); rec.Code != 200 {
+		t.Errorf("GET %spages/globe.js = %d", base, rec.Code)
+	}
+	// Another version's address answers, but is not to be kept.
+	if rec := get(t, h, "GET", "/static/v-0000/app.js"); rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("stale version: %d %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+	for _, p := range []string{base + "index.html", base + "nope.js", base, "/static/v-0000"} {
+		if rec := get(t, h, "GET", p); rec.Code != 404 {
+			t.Errorf("GET %s = %d", p, rec.Code)
+		}
+	}
+	// The tab icon; nosniff makes the type matter.
+	if rec := get(t, h, "GET", base+"icon.svg"); rec.Code != 200 || rec.Header().Get("Content-Type") != "image/svg+xml" {
 		t.Errorf("icon: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 
