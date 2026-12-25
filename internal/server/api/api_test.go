@@ -233,6 +233,14 @@ func TestUI(t *testing.T) {
 		t.Fatalf("revalidate app.js = %d", rec.Code)
 	}
 
+	// The tab icon the page links to; nosniff makes the type matter.
+	if !strings.Contains(get(t, h, "GET", "/").Body.String(), `href="/static/icon.svg"`) {
+		t.Error("index.html doesn't link /static/icon.svg")
+	}
+	if rec := get(t, h, "GET", "/static/icon.svg"); rec.Code != 200 || rec.Header().Get("Content-Type") != "image/svg+xml" {
+		t.Errorf("icon: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
 	for _, p := range []string{"/static/index.html", "/static/nope.js", "/index.html", "/node/x"} {
 		if rec := get(t, h, "GET", p); rec.Code != 404 {
 			t.Errorf("GET %s = %d", p, rec.Code)
