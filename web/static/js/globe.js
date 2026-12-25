@@ -13,6 +13,7 @@ const RAD = Math.PI / 180;
 const SPIN = 5 * RAD;      // per second
 const IDLE = 2500;         // ms without the pointer before it spins again
 const MAX_ZOOM = 6;
+const SLOP = 6;            // px a click may wander before it is a drag
 const FONT = '12px system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -151,7 +152,8 @@ export class Globe {
   at(e) { const r = this.canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   down(e) {
     const [x, y] = this.at(e);
-    this.drag = { x, y, moved: 0 };
+    // What a click means is decided here: the hand may slip before it lets go.
+    this.drag = { x, y, x0: x, y0: y, moving: false, hit: this.hit(x, y) };
     this.canvas.setPointerCapture(e.pointerId);
     this.touched = performance.now();
   }
@@ -160,20 +162,21 @@ export class Globe {
     this.touched = performance.now();
     const d = this.drag;
     if (!d) { this.setHover(this.hit(x, y), x, y); return; }
-    d.moved += Math.abs(x - d.x) + Math.abs(y - d.y);
-    if (d.moved > 4) {
+    if (!d.moving) {
+      if (Math.hypot(x - d.x0, y - d.y0) <= SLOP) return;
+      d.moving = true;
       this.target = null;
       this.setHover(null);
-      this.view.lon -= (x - d.x) / this.r / RAD;
-      this.view.lat = clamp(this.view.lat + (y - d.y) / this.r / RAD, -80, 80);
     }
+    this.view.lon -= (x - d.x) / this.r / RAD;
+    this.view.lat = clamp(this.view.lat + (y - d.y) / this.r / RAD, -80, 80);
     d.x = x; d.y = y;
   }
   up(e) {
     const d = this.drag;
     this.drag = null;
     this.touched = performance.now();
-    if (d && d.moved <= 4) this.onPick(this.hit(...this.at(e)));
+    if (d && !d.moving) this.onPick(d.hit);
   }
   setHover(hit, x, y) {
     this.hover = hit;
@@ -181,14 +184,16 @@ export class Globe {
     this.onHover(hit, x, y);
   }
 
+  // hit is what is under the pointer. Right on a site it is the site; near
+  // one, whichever is closer: a short arc lies wholly within reach of its ends.
   hit(x, y) {
     let best = null, near = 14;
     for (const s of this.sites) {
       const d = s.front ? Math.hypot(s.x - x, s.y - y) : Infinity;
       if (d < near) { near = d; best = { kind: 'site', key: s.key }; }
     }
-    if (best) return best;
-    near = 7;
+    if (best && near <= 7) return best;
+    near = Math.min(near, 9);
     for (const a of this.arcs) {
       const p = a.screen || [];
       for (let i = 1; i < p.length; i++) {

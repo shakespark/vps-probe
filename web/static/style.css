@@ -228,6 +228,7 @@ table.nodes .badge { margin-left: 4px; }
   background: rgba(8, 15, 32, .92); border: 1px solid rgba(147, 197, 253, .3); border-radius: 7px;
 }
 .globe-tip-title { font-weight: 600; margin-bottom: 2px; }
+.globe-tip-hint { margin-top: 3px; color: #94a3b8; }
 .globe-tip-row { display: flex; justify-content: space-between; gap: 14px; }
 .globe-tip .g-text0 { color: var(--g0); } .globe-tip .g-text1 { color: var(--g1); } .globe-tip .g-text2 { color: var(--g2); }
 .globe-tip .g-text3 { color: var(--g3); } .globe-tip .g-text4 { color: var(--g4); }

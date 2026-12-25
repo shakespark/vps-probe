@@ -47,13 +47,18 @@ export function globePage(_, query) {
 
   function select(sel) {
     selected = sel;
+    tip.hidden = true;
     globe.select(sel);
     renderSide();
+    side.scrollTop = 0;
+    // On a narrow screen the list is below the globe: bring it into sight.
+    if (sel && side.offsetTop > stage.offsetTop) side.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function hover(hit, x, y) {
-    tip.hidden = !hit;
-    if (!hit) return;
+    // What is selected is already spelled out in the list.
+    tip.hidden = !hit || !!selected && selected.kind === hit.kind && selected.key === hit.key;
+    if (tip.hidden) return;
     tip.replaceChildren(...(hit.kind === 'site' ? siteTip(data.sites.get(hit.key)) : arcTip(data.arcs.get(hit.key))));
     // Beside the pointer, on the side with room.
     const right = x + tip.offsetWidth + 24 < stage.clientWidth;
@@ -62,11 +67,12 @@ export function globePage(_, query) {
   }
 
   const siteTip = s => [h('div', { class: 'globe-tip-title', text: s.nodes.map(n => n.name).join(' · ') }),
-    h('div', { text: s.arcs.length ? `和 ${s.arcs.length} 个地方有时延数据` : '没有到其他地方的时延数据' })];
+    h('div', { text: s.arcs.length ? `和 ${s.arcs.length} 个地方有时延数据` : '没有到其他地方的时延数据' }),
+    h('div', { class: 'globe-tip-hint', text: '点这个点，在列表里看明细' })];
   const arcTip = a => [h('div', { class: 'globe-tip-title', text: `${a.from.label} ↔ ${a.to.label}` }),
     ...a.links.slice(0, 8).map(l => h('div', { class: 'globe-tip-row' },
       h('span', { text: `${data.name(l.src)} → ${data.name(l.dst)}` }), h('span', { class: 'num g-text' + latLevel(l), text: linkText(l) }))),
-    a.links.length > 8 ? h('div', { text: `…共 ${a.links.length} 条，点击查看` }) : null].filter(Boolean);
+    h('div', { class: 'globe-tip-hint', text: (a.links.length > 8 ? `还有 ${a.links.length - 8} 条。` : '') + '点这条线，在列表里看全部' })];
 
   // One place pair in the list; pointing at it lights its arc.
   const arcRow = (a, text) => h('button', { class: 'globe-row', onclick: () => select({ kind: 'arc', key: a.key }),
