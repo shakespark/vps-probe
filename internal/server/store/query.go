@@ -43,6 +43,7 @@ type Status struct {
 
 	Net     []IfaceRate `json:"net"`
 	Disks   []Disk      `json:"disks"`
+	Ports   []PortConns `json:"ports"`   // busiest listening ports; empty if not reported lately
 	Traffic *Period     `json:"traffic"` // current period
 }
 
@@ -75,6 +76,39 @@ type Disk struct {
 	Used     int64   `json:"used"`
 	Avail    int64   `json:"avail"`
 	InodePct float64 `json:"inode_pct"`
+}
+
+// PortConns is a listening TCP port and the established connections to it.
+type PortConns struct {
+	Port  int   `json:"port"`
+	Conns int64 `json:"conns"`
+}
+
+// portsMaxAge is how far behind the newest report the list of ports may be,
+// in seconds. Agents send one a minute; one that lists nothing (nothing
+// listens, the source can't be read, an older agent) sends none, and the
+// last list must not stand for the present.
+const portsMaxAge = 150
+
+// portsAt returns a node's listening ports, busiest first, if their list is
+// recent as of the report at maxTS; a list dated after it was written by a
+// clock that ran ahead.
+func (s *Store) portsAt(rid, maxTS int64) []PortConns {
+	out := []PortConns{}
+	s.portsMu.Lock()
+	if l, ok := s.ports[rid]; ok && l.ts <= maxTS && l.ts >= maxTS-portsMaxAge {
+		for port, conns := range l.conns {
+			out = append(out, PortConns{Port: int(port), Conns: int64(conns)})
+		}
+	}
+	s.portsMu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Conns != out[j].Conns {
+			return out[i].Conns > out[j].Conns
+		}
+		return out[i].Port < out[j].Port
+	})
+	return out
 }
 
 // Period is a billing period [Start, End), unix seconds, and what a node
@@ -159,6 +193,8 @@ func (s *Store) Status(ctx context.Context, node string) (*Status, error) {
 		}); err != nil {
 		return nil, err
 	}
+
+	st.Ports = s.portsAt(rid, st.MaxTS)
 
 	periods, err := s.Periods(ctx, node, 1)
 	if err != nil {

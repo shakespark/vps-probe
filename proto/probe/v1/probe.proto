@@ -20,6 +20,7 @@ message Report {
   repeated NetRate net = 9;
   repeated IfaceTraffic traffic = 10;
   repeated Ping pings = 11;
+  repeated ListenPort ports = 12;  // every 60s
 }
 
 message SysInfo {
@@ -57,6 +58,14 @@ message Sockets {
   uint32 tcp = 1;     // other than TIME_WAIT, listening ones included
   uint32 udp = 2;
   uint32 tcp_tw = 3;  // TIME_WAIT
+}
+
+// ListenPort is a TCP port something listens on, IPv4 + IPv6, and the
+// established connections to it. A report carries the few ports with the
+// most connections, from /proc/net/tcp and tcp6.
+message ListenPort {
+  uint32 port = 1;
+  uint32 conns = 2;
 }
 
 message Disk {

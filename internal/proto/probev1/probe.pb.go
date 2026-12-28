@@ -37,6 +37,7 @@ type Report struct {
 	Net           []*NetRate             `protobuf:"bytes,9,rep,name=net,proto3" json:"net,omitempty"`
 	Traffic       []*IfaceTraffic        `protobuf:"bytes,10,rep,name=traffic,proto3" json:"traffic,omitempty"`
 	Pings         []*Ping                `protobuf:"bytes,11,rep,name=pings,proto3" json:"pings,omitempty"`
+	Ports         []*ListenPort          `protobuf:"bytes,12,rep,name=ports,proto3" json:"ports,omitempty"` // every 60s
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -144,6 +145,13 @@ func (x *Report) GetTraffic() []*IfaceTraffic {
 func (x *Report) GetPings() []*Ping {
 	if x != nil {
 		return x.Pings
+	}
+	return nil
+}
+
+func (x *Report) GetPorts() []*ListenPort {
+	if x != nil {
+		return x.Ports
 	}
 	return nil
 }
@@ -497,6 +505,61 @@ func (x *Sockets) GetTcpTw() uint32 {
 	return 0
 }
 
+// ListenPort is a TCP port something listens on, IPv4 + IPv6, and the
+// established connections to it. A report carries the few ports with the
+// most connections, from /proc/net/tcp and tcp6.
+type ListenPort struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Port          uint32                 `protobuf:"varint,1,opt,name=port,proto3" json:"port,omitempty"`
+	Conns         uint32                 `protobuf:"varint,2,opt,name=conns,proto3" json:"conns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListenPort) Reset() {
+	*x = ListenPort{}
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListenPort) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListenPort) ProtoMessage() {}
+
+func (x *ListenPort) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListenPort.ProtoReflect.Descriptor instead.
+func (*ListenPort) Descriptor() ([]byte, []int) {
+	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListenPort) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *ListenPort) GetConns() uint32 {
+	if x != nil {
+		return x.Conns
+	}
+	return 0
+}
+
 type Disk struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Mount         string                 `protobuf:"bytes,1,opt,name=mount,proto3" json:"mount,omitempty"`
@@ -510,7 +573,7 @@ type Disk struct {
 
 func (x *Disk) Reset() {
 	*x = Disk{}
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[6]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -522,7 +585,7 @@ func (x *Disk) String() string {
 func (*Disk) ProtoMessage() {}
 
 func (x *Disk) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[6]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -535,7 +598,7 @@ func (x *Disk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Disk.ProtoReflect.Descriptor instead.
 func (*Disk) Descriptor() ([]byte, []int) {
-	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{6}
+	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Disk) GetMount() string {
@@ -586,7 +649,7 @@ type NetRate struct {
 
 func (x *NetRate) Reset() {
 	*x = NetRate{}
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[7]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -598,7 +661,7 @@ func (x *NetRate) String() string {
 func (*NetRate) ProtoMessage() {}
 
 func (x *NetRate) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[7]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -611,7 +674,7 @@ func (x *NetRate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetRate.ProtoReflect.Descriptor instead.
 func (*NetRate) Descriptor() ([]byte, []int) {
-	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{7}
+	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *NetRate) GetIface() string {
@@ -662,7 +725,7 @@ type IfaceTraffic struct {
 
 func (x *IfaceTraffic) Reset() {
 	*x = IfaceTraffic{}
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[8]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -674,7 +737,7 @@ func (x *IfaceTraffic) String() string {
 func (*IfaceTraffic) ProtoMessage() {}
 
 func (x *IfaceTraffic) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[8]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -687,7 +750,7 @@ func (x *IfaceTraffic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IfaceTraffic.ProtoReflect.Descriptor instead.
 func (*IfaceTraffic) Descriptor() ([]byte, []int) {
-	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{8}
+	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *IfaceTraffic) GetIface() string {
@@ -725,7 +788,7 @@ type Period struct {
 
 func (x *Period) Reset() {
 	*x = Period{}
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[9]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -737,7 +800,7 @@ func (x *Period) String() string {
 func (*Period) ProtoMessage() {}
 
 func (x *Period) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[9]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -750,7 +813,7 @@ func (x *Period) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Period.ProtoReflect.Descriptor instead.
 func (*Period) Descriptor() ([]byte, []int) {
-	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{9}
+	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Period) GetStart() int64 {
@@ -797,7 +860,7 @@ type Ping struct {
 
 func (x *Ping) Reset() {
 	*x = Ping{}
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[10]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -809,7 +872,7 @@ func (x *Ping) String() string {
 func (*Ping) ProtoMessage() {}
 
 func (x *Ping) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[10]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -822,7 +885,7 @@ func (x *Ping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ping.ProtoReflect.Descriptor instead.
 func (*Ping) Descriptor() ([]byte, []int) {
-	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{10}
+	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Ping) GetTarget() string {
@@ -890,7 +953,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[11]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -902,7 +965,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_probe_v1_probe_proto_msgTypes[11]
+	mi := &file_proto_probe_v1_probe_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -915,7 +978,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{11}
+	return file_proto_probe_v1_probe_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Ack) GetIds() []uint64 {
@@ -929,7 +992,7 @@ var File_proto_probe_v1_probe_proto protoreflect.FileDescriptor
 
 const file_proto_probe_v1_probe_proto_rawDesc = "" +
 	"\n" +
-	"\x1aproto/probe/v1/probe.proto\x12\bprobe.v1\"\x83\x03\n" +
+	"\x1aproto/probe/v1/probe.proto\x12\bprobe.v1\"\xaf\x03\n" +
 	"\x06Report\x12\x0e\n" +
 	"\x02ts\x18\x01 \x01(\x03R\x02ts\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x04R\x02id\x12#\n" +
@@ -942,7 +1005,8 @@ const file_proto_probe_v1_probe_proto_rawDesc = "" +
 	"\x03net\x18\t \x03(\v2\x11.probe.v1.NetRateR\x03net\x120\n" +
 	"\atraffic\x18\n" +
 	" \x03(\v2\x16.probe.v1.IfaceTrafficR\atraffic\x12$\n" +
-	"\x05pings\x18\v \x03(\v2\x0e.probe.v1.PingR\x05pings\"\xb9\x01\n" +
+	"\x05pings\x18\v \x03(\v2\x0e.probe.v1.PingR\x05pings\x12*\n" +
+	"\x05ports\x18\f \x03(\v2\x14.probe.v1.ListenPortR\x05ports\"\xb9\x01\n" +
 	"\aSysInfo\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x16\n" +
@@ -969,7 +1033,11 @@ const file_proto_probe_v1_probe_proto_rawDesc = "" +
 	"\aSockets\x12\x10\n" +
 	"\x03tcp\x18\x01 \x01(\rR\x03tcp\x12\x10\n" +
 	"\x03udp\x18\x02 \x01(\rR\x03udp\x12\x15\n" +
-	"\x06tcp_tw\x18\x03 \x01(\rR\x05tcpTw\"y\n" +
+	"\x06tcp_tw\x18\x03 \x01(\rR\x05tcpTw\"6\n" +
+	"\n" +
+	"ListenPort\x12\x12\n" +
+	"\x04port\x18\x01 \x01(\rR\x04port\x12\x14\n" +
+	"\x05conns\x18\x02 \x01(\rR\x05conns\"y\n" +
 	"\x04Disk\x12\x14\n" +
 	"\x05mount\x18\x01 \x01(\tR\x05mount\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x04R\x05total\x12\x12\n" +
@@ -1015,7 +1083,7 @@ func file_proto_probe_v1_probe_proto_rawDescGZIP() []byte {
 	return file_proto_probe_v1_probe_proto_rawDescData
 }
 
-var file_proto_probe_v1_probe_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_proto_probe_v1_probe_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_proto_probe_v1_probe_proto_goTypes = []any{
 	(*Report)(nil),       // 0: probe.v1.Report
 	(*SysInfo)(nil),      // 1: probe.v1.SysInfo
@@ -1023,12 +1091,13 @@ var file_proto_probe_v1_probe_proto_goTypes = []any{
 	(*Load)(nil),         // 3: probe.v1.Load
 	(*Mem)(nil),          // 4: probe.v1.Mem
 	(*Sockets)(nil),      // 5: probe.v1.Sockets
-	(*Disk)(nil),         // 6: probe.v1.Disk
-	(*NetRate)(nil),      // 7: probe.v1.NetRate
-	(*IfaceTraffic)(nil), // 8: probe.v1.IfaceTraffic
-	(*Period)(nil),       // 9: probe.v1.Period
-	(*Ping)(nil),         // 10: probe.v1.Ping
-	(*Ack)(nil),          // 11: probe.v1.Ack
+	(*ListenPort)(nil),   // 6: probe.v1.ListenPort
+	(*Disk)(nil),         // 7: probe.v1.Disk
+	(*NetRate)(nil),      // 8: probe.v1.NetRate
+	(*IfaceTraffic)(nil), // 9: probe.v1.IfaceTraffic
+	(*Period)(nil),       // 10: probe.v1.Period
+	(*Ping)(nil),         // 11: probe.v1.Ping
+	(*Ack)(nil),          // 12: probe.v1.Ack
 }
 var file_proto_probe_v1_probe_proto_depIdxs = []int32{
 	1,  // 0: probe.v1.Report.sys:type_name -> probe.v1.SysInfo
@@ -1036,17 +1105,18 @@ var file_proto_probe_v1_probe_proto_depIdxs = []int32{
 	3,  // 2: probe.v1.Report.load:type_name -> probe.v1.Load
 	4,  // 3: probe.v1.Report.mem:type_name -> probe.v1.Mem
 	5,  // 4: probe.v1.Report.sockets:type_name -> probe.v1.Sockets
-	6,  // 5: probe.v1.Report.disks:type_name -> probe.v1.Disk
-	7,  // 6: probe.v1.Report.net:type_name -> probe.v1.NetRate
-	8,  // 7: probe.v1.Report.traffic:type_name -> probe.v1.IfaceTraffic
-	10, // 8: probe.v1.Report.pings:type_name -> probe.v1.Ping
-	9,  // 9: probe.v1.IfaceTraffic.cur:type_name -> probe.v1.Period
-	9,  // 10: probe.v1.IfaceTraffic.prev:type_name -> probe.v1.Period
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	7,  // 5: probe.v1.Report.disks:type_name -> probe.v1.Disk
+	8,  // 6: probe.v1.Report.net:type_name -> probe.v1.NetRate
+	9,  // 7: probe.v1.Report.traffic:type_name -> probe.v1.IfaceTraffic
+	11, // 8: probe.v1.Report.pings:type_name -> probe.v1.Ping
+	6,  // 9: probe.v1.Report.ports:type_name -> probe.v1.ListenPort
+	10, // 10: probe.v1.IfaceTraffic.cur:type_name -> probe.v1.Period
+	10, // 11: probe.v1.IfaceTraffic.prev:type_name -> probe.v1.Period
+	12, // [12:12] is the sub-list for method output_type
+	12, // [12:12] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_proto_probe_v1_probe_proto_init() }
@@ -1060,7 +1130,7 @@ func file_proto_probe_v1_probe_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_probe_v1_probe_proto_rawDesc), len(file_proto_probe_v1_probe_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

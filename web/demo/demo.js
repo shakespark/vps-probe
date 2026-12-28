@@ -428,6 +428,9 @@
 
   const expiry = n => n.expireIn === undefined ? null : ymd(T0 + n.expireIn * DAY);
 
+  // Listening ports and the share of the TCP connections each one has.
+  const PORTS = [[443, 0.55], [80, 0.2], [8443, 0.12], [3306, 0.05], [22, 0.02]];
+
   function nodeView(n) {
     const t = lastTick(n), v = inst(n, t), boot = T0 - n.upDays * DAY + seed(n.id) % 3600;
     const cur = periods(n, 1)[0];
@@ -448,6 +451,7 @@
       tcp: Math.round(v.tcp), udp: Math.round(v.udp), tcp_tw: Math.round(v.tw), threads: Math.round(v.threads),
       net: [{ iface: iface(n), rx: Math.round(v.rx), tx: Math.round(v.tx) }],
       disks: mounts(n).map(m => diskAt(n, m, t - t % 60)),
+      ports: PORTS.map(([port, share]) => ({ port, conns: Math.round(v.tcp * share) })),
       traffic: cur,
     };
     return view;

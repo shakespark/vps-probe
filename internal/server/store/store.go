@@ -44,6 +44,12 @@ type Store struct {
 	mu    sync.RWMutex
 	nodes map[string]int64 // config id -> row id
 	names map[int64]string
+
+	// Each node's listening ports as its newest report listed them. They
+	// are only shown, so they are kept here and not in the file: after a
+	// restart the next list is at most a minute away.
+	portsMu sync.Mutex
+	ports   map[int64]portList
 }
 
 type Options struct {
@@ -67,7 +73,7 @@ func Open(path string, opt Options) (*Store, error) {
 	w.SetConnMaxLifetime(0)
 	w.SetConnMaxIdleTime(0)
 
-	s := &Store{w: w, loc: opt.Location, ret: opt.Retention, log: opt.Log, now: time.Now, path: path}
+	s := &Store{w: w, loc: opt.Location, ret: opt.Retention, log: opt.Log, now: time.Now, path: path, ports: map[int64]portList{}}
 	if err := s.migrate(); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("store: %s: %w", path, err)

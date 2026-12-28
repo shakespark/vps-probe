@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -711,5 +712,53 @@ func TestRollupWindowCoversLateReports(t *testing.T) {
 	s.r.QueryRow("SELECT cpu FROM metrics_1h WHERE ts = ?", h.Unix()).Scan(&cpu)
 	if cpu != 50 {
 		t.Fatalf("1h bucket cpu = %v, want 50", cpu)
+	}
+}
+
+// Only the newest list of listening ports is kept, in memory, and only
+// while it is recent.
+func TestListenPorts(t *testing.T) {
+	s := newStore(t)
+	now := time.Now()
+	ts := now.Unix() / 10 * 10
+	ports := func(kv ...uint32) (out []*pb.ListenPort) {
+		for i := 0; i < len(kv); i += 2 {
+			out = append(out, &pb.ListenPort{Port: kv[i], Conns: kv[i+1]})
+		}
+		return out
+	}
+	got := func() []PortConns {
+		t.Helper()
+		st, err := s.Status(ctx, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Ports
+	}
+	eq := func(what string, want ...PortConns) {
+		t.Helper()
+		if g := got(); len(g) != len(want) || len(g) > 0 && !reflect.DeepEqual(g, want) {
+			t.Fatalf("%s: %+v, want %+v", what, g, want)
+		}
+	}
+
+	write(t, s, "a", &pb.Report{Ts: ts - 60, Ports: ports(22, 1, 80, 9, 8080, 4)}, now)
+	eq("first list", PortConns{80, 9}, PortConns{8080, 4}, PortConns{22, 1})
+	// The next list replaces it whole; its two pieces add up, and a
+	// duplicate piece changes nothing.
+	write(t, s, "a", &pb.Report{Ts: ts, Ports: ports(443, 7, 22, 2)}, now)
+	write(t, s, "a", &pb.Report{Ts: ts, Ports: ports(80, 7)}, now)
+	write(t, s, "a", &pb.Report{Ts: ts, Ports: ports(443, 7, 22, 2)}, now)
+	eq("second list", PortConns{80, 7}, PortConns{443, 7}, PortConns{22, 2})
+	// An older report arriving late does not bring its ports back.
+	write(t, s, "a", &pb.Report{Ts: ts - 30, Ports: ports(8080, 50)}, now)
+	eq("after a late report", PortConns{80, 7}, PortConns{443, 7}, PortConns{22, 2})
+	// Reports without a list leave it, until it is too old to stand for now.
+	write(t, s, "a", &pb.Report{Ts: ts + 60, Cpu: &pb.CPU{Usage: 1}}, now)
+	eq("a minute on", PortConns{80, 7}, PortConns{443, 7}, PortConns{22, 2})
+	write(t, s, "a", &pb.Report{Ts: ts + 200, Cpu: &pb.CPU{Usage: 1}}, now.Add(200*time.Second))
+	eq("stale")
+	if st, _ := s.Status(ctx, "a"); st.Ports == nil {
+		t.Fatal("no ports must be an empty list, not null")
 	}
 }

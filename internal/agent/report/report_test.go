@@ -62,6 +62,8 @@ func typical() *pb.Report {
 			Cur:  &pb.Period{Start: 1788192000, End: 1790784000, Rx: 51234567890, Tx: 40123456789},
 			Prev: &pb.Period{Start: 1785513600, End: 1788192000, Rx: 61234567890, Tx: 50123456789}}},
 		Disks: []*pb.Disk{{Mount: "/", Total: 40 << 30, Used: 12 << 30, Avail: 26 << 30, InodePct: 8}},
+		Ports: []*pb.ListenPort{{Port: 443, Conns: 1200}, {Port: 80, Conns: 310}, {Port: 22, Conns: 2},
+			{Port: 8443, Conns: 1}, {Port: 53}},
 		Sys: &pb.SysInfo{Hostname: "hk-1.example.com", Os: "Debian GNU/Linux 12 (bookworm)",
 			Kernel: "6.1.0-25-amd64", Arch: "amd64", Cores: 2, BootTime: 1789000000, AgentVersion: "v0.1.0"},
 	}

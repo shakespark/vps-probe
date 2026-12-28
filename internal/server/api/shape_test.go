@@ -217,6 +217,7 @@ reports:
 			Traffic: []*pb.IfaceTraffic{{Iface: "eth0", Cur: period(10, 20)}},
 			Pings:   []*pb.Ping{{Target: "tyo-1", Addr: "192.0.2.2", Sent: 10, Lost: 1, Min: 1, Avg: 2, Max: 3, Jitter: 0.5}},
 			Sockets: &pb.Sockets{Tcp: 5, Udp: 3, TcpTw: 1},
+			Ports:   []*pb.ListenPort{{Port: 443, Conns: 4}},
 		}
 		if err := st.Write("hk-1", rep, netip.MustParseAddr("192.0.2.7"), at); err != nil {
 			t.Fatal(err)

@@ -260,6 +260,10 @@ func TestSanitize(t *testing.T) {
 	if n := Sanitize(big); n != 2 || big.Load != nil || big.Sockets != nil {
 		t.Fatalf("counts: dropped %d, %+v", n, big)
 	}
+	ports := &pb.Report{Ports: []*pb.ListenPort{{Port: 443, Conns: 9}, {Port: 0, Conns: 1}, {Port: 70000}, {Port: 22, Conns: 2e7}, {Port: 65535}}}
+	if n := Sanitize(ports); n != 3 || len(ports.Ports) != 2 || ports.Ports[0].Port != 443 || ports.Ports[1].Port != 65535 {
+		t.Fatalf("ports: dropped %d, %+v", n, ports.Ports)
+	}
 	wild := &pb.Report{Cpu: &pb.CPU{Usage: 50, Softirq: 150},
 		Net: []*pb.NetRate{{Iface: "eth0", RxRate: 1, RxPps: 2e9}, {Iface: "eth1", RxRate: 1, TxPps: 5000}}}
 	if n := Sanitize(wild); n != 2 || wild.Cpu != nil || len(wild.Net) != 1 || wild.Net[0].Iface != "eth1" {

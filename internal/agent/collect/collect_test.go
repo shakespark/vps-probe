@@ -334,6 +334,9 @@ func TestHostReads(t *testing.T) {
 	if k, err := Host.Sockets(); err != nil || k.TCP+k.UDP == 0 {
 		t.Fatalf("sockets = %+v, %v", k, err)
 	}
+	if _, err := Host.ListenPorts(5); err != nil {
+		t.Fatal(err)
+	}
 	if l, err := Host.Load(); err != nil || l.Threads == 0 {
 		t.Fatalf("load = %+v, %v", l, err)
 	}
@@ -441,5 +444,53 @@ func TestSampler(t *testing.T) {
 	cpu(200, 1000)
 	if _, ok, err := s.CPU(); ok || err != nil {
 		t.Fatalf("first read after a failure: ok=%v, %v", ok, err)
+	}
+}
+
+const tcpHeader = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+// tcpLine is a /proc/net/tcp line as far as the state; the kernel's go on.
+func tcpLine(local, remote, state string) string {
+	return "   0: " + local + " " + remote + " " + state + " 00000000:00000000 00:00000000 00000000     0        0 1 1 0 100 0 0 10 0\n"
+}
+
+func TestListenPorts(t *testing.T) {
+	fs := fixtureFS(t)
+	const any6 = "00000000000000000000000000000000"
+	const peer6 = "0000000000000000FFFF00000A000001"
+	v4 := tcpHeader +
+		tcpLine("00000000:0016", "00000000:0000", "0A") + // :22
+		tcpLine("0100007F:1F90", "00000000:0000", "0A") + // 127.0.0.1:8080, no connections
+		tcpLine("00000000:01BB", "00000000:0000", "0A") + // :443
+		tcpLine("0A000001:0016", "0A000002:C001", "01") +
+		tcpLine("0A000001:01BB", "0A000002:C002", "01") +
+		tcpLine("0A000001:01BB", "0A000003:C003", "01") +
+		tcpLine("0A000001:01BB", "0A000004:C004", "06") + // TIME_WAIT: over
+		tcpLine("0A000001:01BB", "0A000005:C005", "03") + // SYN_RECV: not yet
+		tcpLine("0A000001:D431", "0A000009:01BB", "01") // outgoing, from a port nothing listens on
+	v6 := tcpHeader +
+		tcpLine(any6+":01BB", any6+":0000", "0A") + // the same :443, dual stack
+		tcpLine(any6+":0050", any6+":0000", "0A") + // :80
+		tcpLine(peer6+":01BB", peer6+":C006", "01") +
+		tcpLine(peer6+":0050", peer6+":C007", "01")
+	os.WriteFile(filepath.Join(fs.Proc, "net", "tcp"), []byte(v4), 0o644)
+	os.WriteFile(filepath.Join(fs.Proc, "net", "tcp6"), []byte(v6), 0o644)
+
+	got, err := fs.ListenPorts(5)
+	want := []ListenPort{{443, 3}, {22, 1}, {80, 1}, {8080, 0}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("ports = %+v, %v; want %+v", got, err, want)
+	}
+	if got, _ := fs.ListenPorts(2); !slices.Equal(got, want[:2]) {
+		t.Fatalf("top 2 = %+v", got)
+	}
+	// IPv6 disabled: no tcp6.
+	os.Remove(filepath.Join(fs.Proc, "net", "tcp6"))
+	if got, err := fs.ListenPorts(5); err != nil || !slices.Equal(got, []ListenPort{{443, 2}, {22, 1}, {8080, 0}}) {
+		t.Fatalf("ports without IPv6 = %+v, %v", got, err)
+	}
+	os.Remove(filepath.Join(fs.Proc, "net", "tcp"))
+	if _, err := fs.ListenPorts(5); err == nil {
+		t.Fatal("no /proc/net/tcp, no error")
 	}
 }

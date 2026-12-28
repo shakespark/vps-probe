@@ -67,6 +67,9 @@ func Packetize(aead cipher.AEAD, node string, rep *pb.Report) ([]Packet, error) 
 	for _, d := range rep.Disks {
 		items = append(items, func(r *pb.Report) { r.Disks = append(r.Disks, d) })
 	}
+	for _, p := range rep.Ports {
+		items = append(items, func(r *pb.Report) { r.Ports = append(r.Ports, p) })
+	}
 	for _, p := range rep.Pings {
 		items = append(items, func(r *pb.Report) { r.Pings = append(r.Pings, p) })
 	}

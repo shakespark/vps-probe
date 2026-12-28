@@ -15,6 +15,10 @@ export function nodePage([id], query) {
   const dot = h('span', { class: 'dot' });
   const sub = h('div', { class: 'muted' });
   const summary = h('div', { class: 'summary' });
+  const ports = h('div', { class: 'ports' });
+  const portsPanel = h('div', { class: 'panel section' },
+    h('h2', { text: '监听端口 · 连接数前 5', title: '有程序监听的 TCP 端口里，已建立连接最多的几个（IPv4 + IPv6），每分钟更新' }), ports);
+  portsPanel.hidden = true;
   const group = new ChartGroup();
   const charts = {
     cpu: new Chart('CPU', group), load: new Chart('负载', group), mem: new Chart('内存 / Swap', group),
@@ -24,6 +28,7 @@ export function nodePage([id], query) {
   const el = h('div', null,
     h('div', { class: 'row' }, h('a', { href: '#/', text: '← 总览' })),
     h('div', { class: 'panel section' }, h('div', { class: 'row' }, dot, title), sub, summary),
+    portsPanel,
     h('div', { class: 'row section' }, h('span', { class: 'muted', text: '时间范围' }),
       seg(RANGES, range, v => go({ range: v }, DEFAULTS))),
     h('div', { class: 'charts section' }, Object.values(charts).map(c => c.el)));
@@ -44,6 +49,10 @@ export function nodePage([id], query) {
       dot.className = cls('dot', n.online ? 'on' : 'off');
       sub.textContent = n.status ? subtitle(n.status.sys || {}) : '从未上报';
       summary.replaceChildren(...(n.status ? summaryOf(n) : []));
+      // Empty from an agent too old to report them: no panel then.
+      const top = n.status?.ports || [];
+      portsPanel.hidden = !top.length;
+      ports.replaceChildren(...top.map(p => portRow(p, top[0].conns)));
 
       const time = (yFmt, series, opt) => timeOption(from, to, yFmt, series, opt);
       const pct = { yMax: 100, tipFmt: v => fmtPct(v) };
@@ -88,6 +97,14 @@ export function nodePage([id], query) {
       ]), { yMax: cap || undefined, y2: rightAxis(true) }));
     },
   };
+}
+
+// One listening port: its connections, and a bar against the busiest port's.
+function portRow(p, most) {
+  const fill = h('span');
+  fill.style.width = (most ? 100 * p.conns / most : 0) + '%';
+  return h('div', { class: 'metric' }, h('span', { class: 'label', text: p.port }),
+    h('div', { class: 'bar' }, fill), h('span', { class: 'val', text: fmtCount(p.conns) + ' 个连接' }));
 }
 
 const subtitle = sys => [sys.hostname, sys.os, sys.kernel, sys.arch, sys.agent_version && 'agent ' + sys.agent_version]

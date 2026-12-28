@@ -21,7 +21,7 @@ const (
 	maxLoad    = 1e4
 	maxRTT     = 60000 // ms
 	maxPingCnt = 1e5
-	maxCount   = 1e7 // sockets, threads
+	maxCount   = 1e7 // sockets, threads, connections to a port
 )
 
 // Sanitize removes out-of-range values from rep in place and returns how
@@ -56,6 +56,9 @@ func Sanitize(rep *pb.Report) (dropped int) {
 
 	rep.Disks = filter(rep.Disks, &dropped, func(d *pb.Disk) bool {
 		return validName(d.Mount) && d.Total <= maxBytes && d.Used <= d.Total && d.Avail <= d.Total && pct(d.InodePct)
+	})
+	rep.Ports = filter(rep.Ports, &dropped, func(p *pb.ListenPort) bool {
+		return p.Port >= 1 && p.Port <= 65535 && p.Conns <= maxCount
 	})
 	rep.Net = filter(rep.Net, &dropped, func(n *pb.NetRate) bool {
 		return validName(n.Iface) && n.RxRate <= maxRate && n.TxRate <= maxRate && n.RxPps <= maxPPS && n.TxPps <= maxPPS

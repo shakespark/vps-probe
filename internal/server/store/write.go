@@ -157,7 +157,38 @@ func (s *Store) Write(node string, rep *pb.Report, from netip.Addr, arrival time
 			}
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if len(rep.Ports) > 0 {
+		s.setPorts(rid, rep.Ports, ts, live, future)
+	}
+	return nil
+}
+
+// portList is a node's listening ports and the ts of the report they came in.
+type portList struct {
+	ts    int64
+	conns map[uint32]uint32 // port -> connections
+}
+
+// setPorts keeps a report's list of ports if it is the node's newest; newest
+// as in Write. The pieces of a split report share ts and add up to one list;
+// an older report changes nothing.
+func (s *Store) setPorts(rid int64, ports []*pb.ListenPort, ts int64, live bool, future int64) {
+	s.portsMu.Lock()
+	defer s.portsMu.Unlock()
+	cur, ok := s.ports[rid]
+	switch {
+	case !ok, ts > cur.ts, live && cur.ts > future:
+		cur = portList{ts: ts, conns: make(map[uint32]uint32, len(ports))}
+		s.ports[rid] = cur
+	case ts < cur.ts:
+		return
+	}
+	for _, p := range ports {
+		cur.conns[p.Port] = p.Conns
+	}
 }
 
 func upsertPeriod(tx *sql.Tx, rid int64, iface string, p *pb.Period, ts int64, live bool, future int64) error {

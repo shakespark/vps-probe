@@ -27,6 +27,8 @@ const (
 	StateDir = "/var/lib/vps-probe-agent"
 
 	diskEvery   = time.Minute
+	portsEvery  = time.Minute
+	topPorts    = 5 // listening ports reported, the busiest
 	sysEvery    = time.Hour
 	stateFile   = "traffic.json"
 	shutdownMax = 5 * time.Second
@@ -65,8 +67,9 @@ type Agent struct {
 	bootID   string
 	bootTime time.Time // zero when unknown
 
-	lastDisk time.Time
-	lastSys  time.Time
+	lastDisk  time.Time
+	lastPorts time.Time
+	lastSys   time.Time
 }
 
 func New(cfg *config.Config, sink Sink, opt Options, log *slog.Logger) (*Agent, error) {
@@ -208,6 +211,14 @@ func (a *Agent) sample(ts, now time.Time) *pb.Report {
 			if d, err := a.fs.Disk(mnt); a.sources.ok("disk "+mnt, err) {
 				rep.Disks = append(rep.Disks, &pb.Disk{Mount: d.Mount, Total: d.Total, Used: d.Used,
 					Avail: d.Avail, InodePct: float32(d.InodePct)})
+			}
+		}
+	}
+	if now.Sub(a.lastPorts) >= portsEvery {
+		a.lastPorts = now
+		if ports, err := a.fs.ListenPorts(topPorts); a.sources.ok("listening ports", err) {
+			for _, p := range ports {
+				rep.Ports = append(rep.Ports, &pb.ListenPort{Port: uint32(p.Port), Conns: p.Conns})
 			}
 		}
 	}

@@ -62,6 +62,14 @@
          }
         }
        },
+       "ports": {
+        "[]": {
+         "{}": {
+          "conns": "number",
+          "port": "number"
+         }
+        }
+       },
        "softirq": "number",
        "steal": "number",
        "swap_total": "number",

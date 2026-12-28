@@ -42,6 +42,8 @@ func fixture(t *testing.T) (collect.FS, func(path, content string)) {
 	write("loadavg", "0.50 0.25 0.10 1/234 5678\n")
 	write("net/sockstat", "TCP: inuse 27 orphan 0 tw 5 alloc 58 mem 0\nUDP: inuse 8 mem 1\n")
 	write("net/dev", "Inter-|\n face |\n  eth0: 1000 10 0 0 0 0 0 0 2000 20 0 0 0 0 0 0\n")
+	write("net/tcp", "  sl  local_address rem_address   st\n"+
+		"   0: 00000000:0016 00000000:0000 0A 0\n   1: 0A000001:0016 0A000002:C001 01 0\n")
 	return fs, write
 }
 
@@ -82,10 +84,13 @@ func TestSample(t *testing.T) {
 	if len(rep.Disks) != 1 || rep.Disks[0].Mount != "/" || rep.Sys == nil || rep.Sys.AgentVersion != "9.9.9" || rep.Sys.BootTime == 0 {
 		t.Fatalf("disks %v, sys %v", rep.Disks, rep.Sys)
 	}
-	// Disks and system info are not in every report.
+	if len(rep.Ports) != 1 || rep.Ports[0].Port != 22 || rep.Ports[0].Conns != 1 {
+		t.Fatalf("ports: %v", rep.Ports)
+	}
+	// Disks, ports and system info are not in every report.
 	now = now.Add(10 * time.Second)
-	if rep := a.sample(now, now); rep.Disks != nil || rep.Sys != nil {
-		t.Fatalf("second report repeats disks or sys: %v", rep)
+	if rep := a.sample(now, now); rep.Disks != nil || rep.Ports != nil || rep.Sys != nil {
+		t.Fatalf("second report repeats disks, ports or sys: %v", rep)
 	}
 
 	// A source that cannot be read (lxcfs has died) is left out, the rest is
